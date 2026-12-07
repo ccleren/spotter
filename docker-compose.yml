@@ -24,5 +24,14 @@ services:
       interval: 5s
       retries: 5
 
+  # Solo se arranca cuando se pide: docker compose run --rm simulador <modo>
+  simulador:
+    build: ./simulador
+    profiles: ["simulador"]
+    environment:
+      API_URL: http://api:8000
+    depends_on:
+      - api
+
 volumes:
   db-data:
