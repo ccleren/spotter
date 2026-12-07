@@ -1,0 +1,17 @@
+global:
+  scrape_interval: 15s       # cada cuanto lee las metricas
+  evaluation_interval: 15s   # cada cuanto evalua las reglas de alerta
+
+rule_files:
+  - /etc/prometheus/alertas.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: spotter-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["api:8000"]

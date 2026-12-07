@@ -1,0 +1,23 @@
+groups:
+  - name: spotter
+    rules:
+      # Nucleo del proyecto: muchas incidencias del mismo servicio en la misma zona
+      # en poco tiempo indican una posible averia masiva.
+      - alert: CaidaMasiva
+        expr: sum by (codigo_postal, tipo) (increase(spotter_incidencias_total[10m])) >= 15
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Posible caída masiva de {{ $labels.tipo }} en {{ $labels.codigo_postal }}"
+          description: "Unas {{ $value | printf \"%.0f\" }} incidencias de {{ $labels.tipo }} en {{ $labels.codigo_postal }} en los últimos 10 minutos (umbral: 15)."
+
+      # Si Prometheus no puede leer la API, la deteccion deja de funcionar
+      - alert: ApiCaida
+        expr: up{job="spotter-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "La API de Spotter no responde"
+          description: "Prometheus lleva más de 1 minuto sin poder leer las métricas de la API."

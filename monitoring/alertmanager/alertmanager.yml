@@ -1,0 +1,11 @@
+# Recibe las alertas de Prometheus, las agrupa y las muestra en http://localhost:9093
+# En local no se envian a ningun sitio. Aqui se configuraria el aviso real
+# (correo, Slack, Teams...) con un receiver.
+route:
+  receiver: soporte
+  group_by: ["alertname", "codigo_postal", "tipo"]
+  group_wait: 10s
+  repeat_interval: 1h
+
+receivers:
+  - name: soporte
