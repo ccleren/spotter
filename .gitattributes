@@ -1,0 +1,3 @@
+# Guardar y dejar los archivos de texto con finales de linea LF (estilo Linux),
+# que es lo que esperan los contenedores, Kubernetes y los scripts.
+* text=auto eol=lf
