@@ -6,6 +6,8 @@ from datetime import datetime
 from enum import Enum
 
 from fastapi import FastAPI, Query
+from prometheus_client import Counter
+from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel, Field
 
 from db import get_conn, init_db
@@ -14,6 +16,14 @@ from db import get_conn, init_db
 # del mismo tipo en los ultimos VENTANA_MINUTOS minutos.
 VENTANA_MINUTOS = int(os.getenv("VENTANA_MINUTOS", "10"))
 UMBRAL_MASIVA = int(os.getenv("UMBRAL_MASIVA", "15"))
+
+# Metrica de negocio: cuantas incidencias llegan, por servicio y por zona.
+# Prometheus la usa para dibujar las graficas y para detectar las caidas masivas.
+INCIDENCIAS_TOTAL = Counter(
+    "spotter_incidencias_total",
+    "Incidencias recibidas por tipo de servicio y codigo postal",
+    ["tipo", "codigo_postal"],
+)
 
 
 class TipoServicio(str, Enum):
@@ -48,9 +58,12 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Spotter",
     description="Detecta posibles caidas masivas a partir de las incidencias de clientes.",
-    version="0.2.0",
+    version="0.3.0",
     lifespan=lifespan,
 )
+
+# Metricas tecnicas (peticiones, latencia...) y endpoint /metrics para Prometheus
+Instrumentator().instrument(app).expose(app, include_in_schema=False)
 
 
 @app.get("/health")
@@ -71,6 +84,7 @@ def crear_incidencia(incidencia: IncidenciaNueva):
             """,
             (incidencia.tipo.value, incidencia.codigo_postal, incidencia.descripcion),
         ).fetchone()
+    INCIDENCIAS_TOTAL.labels(tipo=incidencia.tipo.value, codigo_postal=incidencia.codigo_postal).inc()
     return fila
 
 
