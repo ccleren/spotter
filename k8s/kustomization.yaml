@@ -1,0 +1,20 @@
+# kubectl apply -k k8s/  aplica todos estos archivos y pone las imagenes de ECR.
+# Sustituye ACCOUNT_ID por tu numero de cuenta (sale en: terraform output ecr_api).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - 00-namespace.yaml
+  - 01-config.yaml
+  - 02-storageclass.yaml
+  - 10-postgres.yaml
+  - 20-api.yaml
+  - 30-simulador-normal.yaml
+
+images:
+  - name: spotter-api
+    newName: ACCOUNT_ID.dkr.ecr.eu-west-1.amazonaws.com/spotter-api
+    newTag: "1.0"
+  - name: spotter-simulador
+    newName: ACCOUNT_ID.dkr.ecr.eu-west-1.amazonaws.com/spotter-simulador
+    newTag: "1.0"

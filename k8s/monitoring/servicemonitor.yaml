@@ -1,0 +1,16 @@
+# Le dice a Prometheus que lea /metrics de la API cada 15 segundos
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: spotter-api
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["spotter"]
+  selector:
+    matchLabels:
+      app: spotter-api
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s

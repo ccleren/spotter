@@ -1,0 +1,64 @@
+# API de Spotter: 2 replicas detras de un balanceador publico de AWS
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spotter-api
+  namespace: spotter
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: spotter-api
+  template:
+    metadata:
+      labels:
+        app: spotter-api
+    spec:
+      containers:
+        - name: api
+          image: spotter-api   # kustomization.yaml lo sustituye por la imagen de ECR
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - secretRef:
+                name: spotter-db
+            - configMapRef:
+                name: spotter-config
+          env:
+            - name: DATABASE_URL
+              value: postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@db:5432/$(POSTGRES_DB)
+          readinessProbe:      # no recibe trafico hasta que responde
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:       # si deja de responder, Kubernetes reinicia el contenedor
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: spotter-api
+  namespace: spotter
+  labels:
+    app: spotter-api   # el ServiceMonitor de Prometheus encuentra la API por esta etiqueta
+spec:
+  type: LoadBalancer
+  selector:
+    app: spotter-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

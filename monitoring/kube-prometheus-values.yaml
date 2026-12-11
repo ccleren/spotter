@@ -1,0 +1,29 @@
+# Valores para el chart kube-prometheus-stack (Prometheus + Alertmanager + Grafana en EKS)
+# Instalacion: ver README. La contrasena de Grafana se pasa en el comando, no aqui.
+
+# EKS gestiona estos componentes del plano de control y no expone sus metricas
+kubeEtcd:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+
+prometheus:
+  prometheusSpec:
+    retention: 6h
+    # Lee ServiceMonitors y PrometheusRules de cualquier namespace, no solo los del chart
+    serviceMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+
+grafana:
+  # Carga automaticamente los dashboards guardados en ConfigMaps con la etiqueta grafana_dashboard
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      searchNamespace: ALL

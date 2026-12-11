@@ -1,0 +1,26 @@
+# Las mismas alertas que en local (monitoring/prometheus/alertas.yml), en formato de Kubernetes
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: spotter-alertas
+  namespace: monitoring
+spec:
+  groups:
+  - name: spotter
+    rules:
+    - alert: CaidaMasiva
+      expr: sum by (codigo_postal, tipo) (increase(spotter_incidencias_total[10m])) >= 15
+      for: 30s
+      labels:
+        severity: critical
+      annotations:
+        summary: Posible caída masiva de {{ $labels.tipo }} en {{ $labels.codigo_postal }}
+        description: 'Unas {{ $value | printf "%.0f" }} incidencias de {{ $labels.tipo }} en {{ $labels.codigo_postal }} en los últimos 10 minutos (umbral: 15).'
+    - alert: ApiCaida
+      expr: up{job="spotter-api"} == 0
+      for: 1m
+      labels:
+        severity: critical
+      annotations:
+        summary: La API de Spotter no responde
+        description: Prometheus lleva más de 1 minuto sin poder leer las métricas de la API.

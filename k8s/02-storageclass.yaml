@@ -1,0 +1,10 @@
+# Discos EBS gp3 para PostgreSQL, creados por el driver EBS CSI que instala Terraform
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gp3
+provisioner: ebs.csi.aws.com
+parameters:
+  type: gp3
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Delete

@@ -1,6 +1,9 @@
 # Spotter
 
 Detector de caídas masivas a partir de incidencias de clientes de una operadora de telecomunicaciones.
+
+Cuando una zona acumula muchas incidencias del mismo servicio en pocos minutos (por ejemplo, 30 incidencias de fibra en el 28005 en 10 minutos), Spotter lo detecta como una posible avería masiva, lo muestra en Grafana y lanza una alerta automáticamente.
+
 Proyecto final del Bootcamp Cloud/DevOps: FastAPI + PostgreSQL, Docker, Terraform, Amazon EKS, Prometheus y Grafana.
 
 > En construcción.
@@ -9,24 +12,143 @@ Proyecto final del Bootcamp Cloud/DevOps: FastAPI + PostgreSQL, Docker, Terrafor
 
 ```
 spotter/
-├── app/            API FastAPI (código y Dockerfile)
-├── simulador/      Script que genera incidencias y simula caídas masivas
-├── monitoring/     Configuración de Prometheus, reglas de alerta y dashboards de Grafana
-├── infra/          Terraform: VPC, EKS, ECR, IAM
-├── k8s/            Manifiestos de Kubernetes
+├── app/                 API FastAPI (código y Dockerfile)
+├── simulador/           Script que genera incidencias y simula caídas masivas
+├── monitoring/          Prometheus, alertas, Alertmanager y dashboard de Grafana
+├── infra/               Terraform: VPC, EKS, ECR, IAM
+├── k8s/                 Manifiestos de Kubernetes
+│   ├── monitoring/      ServiceMonitor y reglas de alerta para Prometheus en EKS
+│   └── demo/            Job que simula una caída masiva dentro del clúster
 └── docker-compose.yml   Entorno local completo
 ```
 
-## Ejecución en local
+## API
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `POST` | `/incidencias` | Registra una incidencia: tipo de servicio, código postal y descripción |
+| `GET` | `/incidencias` | Lista incidencias, filtrables por `codigo_postal` y `tipo` |
+| `GET` | `/masivas` | Zonas con 15 o más incidencias del mismo tipo en los últimos 10 minutos |
+| `GET` | `/health` | Healthcheck |
+| `GET` | `/metrics` | Métricas para Prometheus |
+
+## Ejecución en local (Docker Compose)
 
 Requisitos: Docker Desktop.
 
 ```bash
-cp .env.example .env        # en Windows PowerShell: copy .env.example .env
-docker compose up --build
+cp .env.example .env        # en Windows PowerShell: copy .env.example .env  (y cambia las contraseñas)
+docker compose up -d --build
 ```
 
-Comprobar que la API responde:
+| Servicio | URL |
+|---|---|
+| API (documentación interactiva) | http://localhost:8000/docs |
+| Grafana (usuario `admin`) | http://localhost:3000 |
+| Prometheus (alertas) | http://localhost:9090/alerts |
+| Alertmanager | http://localhost:9093 |
 
-- http://localhost:8000/health
-- http://localhost:8000/docs (documentación interactiva)
+Simular una caída masiva:
+
+```bash
+docker compose run --rm simulador normal                              # terminal 1: ruido de fondo
+docker compose run --rm simulador averia --cp 28005 --tipo fibra      # terminal 2: la avería
+```
+
+Parar todo: `docker compose down`
+
+## Despliegue en AWS (EKS)
+
+Requisitos: AWS CLI configurada, Terraform, kubectl, Helm y Docker. Los comandos están en PowerShell.
+
+> El clúster cuesta unos 0,25 $/h mientras existe. Destrúyelo al terminar (último apartado).
+
+### 1. Infraestructura
+
+```powershell
+cd infra
+terraform init
+terraform apply          # unos 15 minutos
+cd ..
+
+aws eks update-kubeconfig --region eu-west-1 --name spotter-eks
+kubectl get nodes        # deben aparecer 2 nodos en estado Ready
+```
+
+### 2. Imágenes en ECR
+
+```powershell
+$ACCOUNT = aws sts get-caller-identity --query Account --output text
+$ECR = "$ACCOUNT.dkr.ecr.eu-west-1.amazonaws.com"
+
+aws ecr get-login-password --region eu-west-1 | docker login --username AWS --password-stdin $ECR
+
+docker build -t "$ECR/spotter-api:1.0" ./app
+docker push "$ECR/spotter-api:1.0"
+
+docker build -t "$ECR/spotter-simulador:1.0" ./simulador
+docker push "$ECR/spotter-simulador:1.0"
+```
+
+### 3. Aplicación
+
+```powershell
+kubectl create namespace spotter
+kubectl create secret generic spotter-db -n spotter `
+  --from-literal=POSTGRES_USER=spotter `
+  --from-literal=POSTGRES_PASSWORD=<elige-una-contraseña> `
+  --from-literal=POSTGRES_DB=spotter
+
+# Sustituye ACCOUNT_ID por tu cuenta al vuelo, sin modificar los archivos del repositorio
+kubectl kustomize k8s | ForEach-Object { $_ -replace 'ACCOUNT_ID', $ACCOUNT } | kubectl apply -f -
+
+kubectl get pods -n spotter -w      # esperar a que todos estén Running (Ctrl+C para salir)
+kubectl get svc spotter-api -n spotter   # EXTERNAL-IP = dirección pública de la API
+```
+
+La dirección del balanceador tarda 2-3 minutos en responder: `http://<EXTERNAL-IP>/health`
+
+### 4. Monitorización
+
+```powershell
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm repo update
+helm install monitoring prometheus-community/kube-prometheus-stack `
+  -n monitoring --create-namespace `
+  -f monitoring/kube-prometheus-values.yaml `
+  --set grafana.adminPassword=<elige-una-contraseña> `
+  --timeout 10m
+
+kubectl create configmap spotter-dashboard -n monitoring --from-file=monitoring/grafana/dashboards/spotter.json
+kubectl label configmap spotter-dashboard -n monitoring grafana_dashboard=1
+
+kubectl apply -f k8s/monitoring/
+```
+
+Acceso (cada comando en su propia terminal):
+
+```powershell
+kubectl port-forward svc/monitoring-grafana 3000:80 -n monitoring                         # http://localhost:3000
+kubectl port-forward svc/monitoring-kube-prometheus-prometheus 9090 -n monitoring          # http://localhost:9090/alerts
+kubectl port-forward svc/monitoring-kube-prometheus-alertmanager 9093 -n monitoring        # http://localhost:9093
+```
+
+### 5. Demo: simular una caída masiva
+
+El simulador de ruido de fondo ya está corriendo en el clúster (`simulador-normal`). Para lanzar la avería:
+
+```powershell
+(Get-Content k8s/demo/averia-job.yaml) -replace 'ACCOUNT_ID', $ACCOUNT | kubectl create -f -
+```
+
+### 6. Destruir todo (importante)
+
+El orden importa: primero se borra lo que Kubernetes ha creado en AWS (el balanceador y el disco de PostgreSQL); si no, quedan recursos huérfanos que siguen cobrando y Terraform no puede borrar la VPC.
+
+```powershell
+helm uninstall monitoring -n monitoring
+kubectl delete namespace spotter monitoring
+# Esperar 2-3 minutos a que AWS elimine el balanceador y el disco
+cd infra
+terraform destroy
+```

@@ -1,0 +1,30 @@
+# Ruido de fondo: incidencias aleatorias continuas, como en un dia normal.
+# Para pararlo: kubectl scale deployment simulador-normal -n spotter --replicas=0
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simulador-normal
+  namespace: spotter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: simulador-normal
+  template:
+    metadata:
+      labels:
+        app: simulador-normal
+    spec:
+      containers:
+        - name: simulador
+          image: spotter-simulador   # kustomization.yaml lo sustituye por la imagen de ECR
+          args: ["normal"]
+          env:
+            - name: API_URL
+              value: http://spotter-api
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 64Mi

@@ -1,0 +1,9 @@
+# Parametros de deteccion: se pueden cambiar sin reconstruir la imagen
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spotter-config
+  namespace: spotter
+data:
+  VENTANA_MINUTOS: "10"
+  UMBRAL_MASIVA: "15"
