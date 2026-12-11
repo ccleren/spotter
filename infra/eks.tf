@@ -1,0 +1,48 @@
+# Cluster de Kubernetes gestionado por AWS (EKS) y su grupo de nodos.
+
+resource "aws_eks_cluster" "principal" {
+  name     = "${var.proyecto}-eks"
+  role_arn = aws_iam_role.cluster.arn
+  # Sin "version": EKS usa la version de Kubernetes por defecto (con soporte estandar)
+
+  vpc_config {
+    subnet_ids              = aws_subnet.publica[*].id
+    endpoint_public_access  = true
+    endpoint_private_access = true
+  }
+
+  access_config {
+    authentication_mode = "API_AND_CONFIG_MAP"
+    # El usuario que ejecuta Terraform (spotter-terraform) queda como administrador del cluster
+    bootstrap_cluster_creator_admin_permissions = true
+  }
+
+  depends_on = [aws_iam_role_policy_attachment.cluster]
+}
+
+resource "aws_eks_node_group" "principal" {
+  cluster_name    = aws_eks_cluster.principal.name
+  node_group_name = "${var.proyecto}-nodos"
+  node_role_arn   = aws_iam_role.nodos.arn
+  subnet_ids      = aws_subnet.publica[*].id
+
+  instance_types = [var.tipo_instancia_nodos]
+  capacity_type  = var.tipo_capacidad
+  disk_size      = 20
+
+  scaling_config {
+    desired_size = var.numero_nodos
+    min_size     = 1
+    max_size     = 3
+  }
+
+  depends_on = [aws_iam_role_policy_attachment.nodos]
+}
+
+# Driver para que Kubernetes pueda crear discos EBS (los usa PostgreSQL)
+resource "aws_eks_addon" "ebs_csi" {
+  cluster_name = aws_eks_cluster.principal.name
+  addon_name   = "aws-ebs-csi-driver"
+
+  depends_on = [aws_eks_node_group.principal]
+}
