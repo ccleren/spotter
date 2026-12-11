@@ -149,6 +149,13 @@ El orden importa: primero se borra lo que Kubernetes ha creado en AWS (el balanc
 helm uninstall monitoring -n monitoring
 kubectl delete namespace spotter monitoring
 # Esperar 2-3 minutos a que AWS elimine el balanceador y el disco
-cd infra
+cd infra                 # terraform destroy debe ejecutarse dentro de infra/, donde está el estado
 terraform destroy
+```
+
+Comprobar que no queda nada cobrando (ambos comandos deben devolver `[]`):
+
+```powershell
+aws ec2 describe-volumes --filters Name=tag-key,Values=kubernetes.io/created-for/pvc/name --query "Volumes[].VolumeId"
+aws elb describe-load-balancers --query "LoadBalancerDescriptions[].LoadBalancerName"
 ```
