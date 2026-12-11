@@ -38,9 +38,29 @@ resource "aws_iam_role_policy_attachment" "nodos" {
     "arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy",             # unirse al cluster
     "arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy",                  # red de los pods
     "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly",    # descargar imagenes de ECR
-    "arn:aws:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy", # discos para PostgreSQL
   ])
 
   role       = aws_iam_role.nodos.name
   policy_arn = each.value
+}
+
+# --- Rol del driver de discos EBS (EKS Pod Identity) ---
+# El driver tiene su propio rol en lugar de usar los permisos del nodo:
+# solo ese pod puede crear y borrar discos, no cualquier cosa que corra en el nodo.
+resource "aws_iam_role" "ebs_csi" {
+  name = "${var.proyecto}-ebs-csi"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "pods.eks.amazonaws.com" }
+      Action    = ["sts:AssumeRole", "sts:TagSession"]
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "ebs_csi" {
+  role       = aws_iam_role.ebs_csi.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy"
 }

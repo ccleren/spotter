@@ -39,10 +39,24 @@ resource "aws_eks_node_group" "principal" {
   depends_on = [aws_iam_role_policy_attachment.nodos]
 }
 
+# Agente de EKS Pod Identity: entrega a cada pod las credenciales de su propio rol de IAM
+resource "aws_eks_addon" "pod_identity" {
+  cluster_name = aws_eks_cluster.principal.name
+  addon_name   = "eks-pod-identity-agent"
+
+  depends_on = [aws_eks_node_group.principal]
+}
+
 # Driver para que Kubernetes pueda crear discos EBS (los usa PostgreSQL)
 resource "aws_eks_addon" "ebs_csi" {
   cluster_name = aws_eks_cluster.principal.name
   addon_name   = "aws-ebs-csi-driver"
 
-  depends_on = [aws_eks_node_group.principal]
+  # El driver obtiene sus credenciales con Pod Identity, no de los metadatos del nodo
+  pod_identity_association {
+    role_arn        = aws_iam_role.ebs_csi.arn
+    service_account = "ebs-csi-controller-sa"
+  }
+
+  depends_on = [aws_eks_addon.pod_identity, aws_iam_role_policy_attachment.ebs_csi]
 }
