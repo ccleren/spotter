@@ -11,31 +11,47 @@ Proyecto final del Bootcamp Cloud/DevOps: FastAPI + PostgreSQL, Docker, Terrafor
 ## Arquitectura
 
 ```text
-Local · docker compose
-  Navegador ──:8000──▶ api (FastAPI) ──SQL──▶ db (PostgreSQL 16, volumen db-data)
-  simulador ──POST /incidencias──▶ api
-  prometheus :9090 ──lee /metrics cada 15 s──▶ api
-  prometheus ──alertas CaidaMasiva / ApiCaida──▶ alertmanager :9093
-  grafana :3000 ──consultas PromQL──▶ prometheus      (dashboard Spotter provisionado)
-
-AWS · eu-west-1 · Terraform (infra/)
-  VPC 10.0.0.0/16 ──▶ 2 subredes públicas en 2 zonas + Internet Gateway (sin NAT)
-  ECR ──▶ spotter-api:1.0 · spotter-simulador:1.0
-  EKS spotter-eks ──▶ 2 nodos t3.medium
-      ├─ addon eks-pod-identity-agent
-      └─ addon aws-ebs-csi-driver ──Pod Identity──▶ rol spotter-ebs-csi (solo discos)
-
-Kubernetes · namespace spotter (k8s/)
-  Usuario ──HTTP :80──▶ Load Balancer ──▶ api (Deployment, 2 réplicas)
-                                            └──SQL──▶ db (StatefulSet + disco EBS gp3)
-  simulador-normal (Deployment) ──▶ api        ruido de fondo continuo
-  averia-xxxxx (Job de la demo) ──▶ api        30 incidencias de fibra en el 28005
-
-Kubernetes · namespace monitoring (Helm: kube-prometheus-stack)
-  Prometheus ──ServiceMonitor, cada 15 s──▶ api /metrics
-      └─ PrometheusRule CaidaMasiva / ApiCaida ──▶ Alertmanager
-  Grafana ──consultas PromQL──▶ Prometheus      (dashboard Spotter desde un ConfigMap)
+                             ┌────────────────────────────────┐
+                             │ Agente de soporte / navegador  │
+                             └────────────────────────────────┘
+                                              │ POST /incidencias · HTTP :80
+┌─ AWS · eu-west-1 (creado con Terraform) ────┼────────────────────────────────────────────┐
+│                                             ▼                                            │
+│                            ┌────────────────────────────────┐                            │
+│                            │         Load Balancer          │                            │
+│                            └────────────────────────────────┘                            │
+│                                             │                                            │
+│ ┌─ Clúster EKS · 2 nodos t3.medium ─────────┼──────────────────────────────────────────┐ │
+│ │                                           │                                          │ │
+│ │ ┌─ namespace spotter ─────────────────────┼────────────────────────────────────────┐ │ │
+│ │ │                                         ▼                                        │ │ │
+│ │ │  ┌────────────────────┐      ┌────────────────────┐      ┌────────────────────┐  │ │ │
+│ │ │  │     Simulador      │─────►│    API FastAPI     │─────►│     PostgreSQL     │  │ │ │
+│ │ │  │  + Job de avería   │ POST │     2 réplicas     │ SQL  │    StatefulSet     │  │ │ │
+│ │ │  └────────────────────┘      └────────────────────┘      └────────────────────┘  │ │ │
+│ │ │                                         ▲                  ▲ disco EBS gp3 (CSI) │ │ │
+│ │ └─────────────────────────────────────────┼────────────────────────────────────────┘ │ │
+│ │                                           │ lee /metrics cada 15 s                   │ │
+│ │ ┌─ namespace monitoring ──────────────────┼────────────────────────────────────────┐ │ │
+│ │ │                                         │                                        │ │ │
+│ │ │  ┌────────────────────┐      ┌────────────────────┐      ┌────────────────────┐  │ │ │
+│ │ │  │      Grafana       │─────►│     Prometheus     │─────►│    Alertmanager    │  │ │ │
+│ │ │  │ dashboard Spotter  │PromQL│  reglas de alerta  │alerta│       avisos       │  │ │ │
+│ │ │  └────────────────────┘      └────────────────────┘      └────────────────────┘  │ │ │
+│ │ │                                                                                  │ │ │
+│ │ └──────────────────────────────────────────────────────────────────────────────────┘ │ │
+│ │                                                                                      │ │
+│ └─────────────────────▲────────────────────────────────────────────────────────────────┘ │
+│                       │ imágenes                                                         │
+│   ┌──────────────────────────────────────┐    ┌──────────────────────────────────────┐   │
+│   │              Amazon ECR              │    │                 IAM                  │   │
+│   │   spotter-api · spotter-simulador    │    │     roles EKS · nodos · EBS CSI      │   │
+│   └──────────────────────────────────────┘    └──────────────────────────────────────┘   │
+│                                                                                          │
+└──────────────────────────────────────────────────────────────────────────────────────────┘
 ```
+
+En local, `docker compose` levanta las mismas piezas (API, PostgreSQL, simulador, Prometheus, Alertmanager y Grafana) en una sola máquina, sin AWS.
 
 **Cómo se detecta una caída masiva**
 
