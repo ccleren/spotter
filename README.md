@@ -8,6 +8,54 @@ Proyecto final del Bootcamp Cloud/DevOps: FastAPI + PostgreSQL, Docker, Terrafor
 
 > En construcción.
 
+## Arquitectura
+
+```mermaid
+flowchart LR
+    agente["Agente de soporte<br/>POST /incidencias"]
+    tf["Terraform"]
+
+    subgraph aws["AWS · eu-west-1"]
+        ecr[("Amazon ECR<br/>spotter-api · spotter-simulador")]
+        subgraph vpc["VPC 10.0.0.0/16 · 2 subredes públicas en 2 zonas"]
+            lb["Load Balancer<br/>Service LoadBalancer"]
+            subgraph eks["Clúster EKS · 2 nodos t3.medium"]
+                subgraph ns1["namespace spotter"]
+                    api["API FastAPI<br/>2 réplicas"]
+                    db[("PostgreSQL<br/>StatefulSet + disco EBS gp3")]
+                    sim["Simulador<br/>ruido de fondo"]
+                    job["Job de avería<br/>demo"]
+                end
+                subgraph ns2["namespace monitoring · kube-prometheus-stack"]
+                    prom["Prometheus<br/>alertas CaidaMasiva y ApiCaida"]
+                    graf["Grafana<br/>dashboard Spotter"]
+                    am["Alertmanager"]
+                end
+                csi["Driver EBS CSI<br/>EKS Pod Identity"]
+            end
+        end
+    end
+
+    agente -->|HTTP| lb --> api
+    sim --> api
+    job --> api
+    api -->|SQL| db
+    prom -->|lee /metrics cada 15 s| api
+    prom -->|alerta| am
+    graf -->|consultas PromQL| prom
+    csi -.->|crea el disco| db
+    ecr -.->|imágenes| eks
+    tf -.->|crea VPC, EKS, ECR e IAM| aws
+```
+
+**Cómo se detecta una caída masiva**
+
+1. Las incidencias llegan a la API (`POST /incidencias`) y se guardan en PostgreSQL.
+2. Cada incidencia suma 1 a la métrica `spotter_incidencias_total{tipo, codigo_postal}`.
+3. Prometheus lee esa métrica cada 15 segundos y evalúa la regla `CaidaMasiva`: 15 o más incidencias del mismo servicio en la misma zona en los últimos 10 minutos.
+4. Si se cumple durante 30 segundos, la alerta pasa a *firing*, Alertmanager la recibe y Grafana marca la zona en rojo.
+5. `GET /masivas` da la misma información con el recuento exacto, consultando directamente la base de datos.
+
 ## Estructura
 
 ```
