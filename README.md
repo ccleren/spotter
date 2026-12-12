@@ -10,42 +10,31 @@ Proyecto final del Bootcamp Cloud/DevOps: FastAPI + PostgreSQL, Docker, Terrafor
 
 ## Arquitectura
 
-```mermaid
-flowchart LR
-    agente["Agente de soporte<br/>POST /incidencias"]
-    tf["Terraform"]
+```text
+Local · docker compose
+  Navegador ──:8000──▶ api (FastAPI) ──SQL──▶ db (PostgreSQL 16, volumen db-data)
+  simulador ──POST /incidencias──▶ api
+  prometheus :9090 ──lee /metrics cada 15 s──▶ api
+  prometheus ──alertas CaidaMasiva / ApiCaida──▶ alertmanager :9093
+  grafana :3000 ──consultas PromQL──▶ prometheus      (dashboard Spotter provisionado)
 
-    subgraph aws["AWS · eu-west-1"]
-        ecr[("Amazon ECR<br/>spotter-api · spotter-simulador")]
-        subgraph vpc["VPC 10.0.0.0/16 · 2 subredes públicas en 2 zonas"]
-            lb["Load Balancer<br/>Service LoadBalancer"]
-            subgraph eks["Clúster EKS · 2 nodos t3.medium"]
-                subgraph ns1["namespace spotter"]
-                    api["API FastAPI<br/>2 réplicas"]
-                    db[("PostgreSQL<br/>StatefulSet + disco EBS gp3")]
-                    sim["Simulador<br/>ruido de fondo"]
-                    job["Job de avería<br/>demo"]
-                end
-                subgraph ns2["namespace monitoring · kube-prometheus-stack"]
-                    prom["Prometheus<br/>alertas CaidaMasiva y ApiCaida"]
-                    graf["Grafana<br/>dashboard Spotter"]
-                    am["Alertmanager"]
-                end
-                csi["Driver EBS CSI<br/>EKS Pod Identity"]
-            end
-        end
-    end
+AWS · eu-west-1 · Terraform (infra/)
+  VPC 10.0.0.0/16 ──▶ 2 subredes públicas en 2 zonas + Internet Gateway (sin NAT)
+  ECR ──▶ spotter-api:1.0 · spotter-simulador:1.0
+  EKS spotter-eks ──▶ 2 nodos t3.medium
+      ├─ addon eks-pod-identity-agent
+      └─ addon aws-ebs-csi-driver ──Pod Identity──▶ rol spotter-ebs-csi (solo discos)
 
-    agente -->|HTTP| lb --> api
-    sim --> api
-    job --> api
-    api -->|SQL| db
-    prom -->|lee /metrics cada 15 s| api
-    prom -->|alerta| am
-    graf -->|consultas PromQL| prom
-    csi -.->|crea el disco| db
-    ecr -.->|imágenes| eks
-    tf -.->|crea VPC, EKS, ECR e IAM| aws
+Kubernetes · namespace spotter (k8s/)
+  Usuario ──HTTP :80──▶ Load Balancer ──▶ api (Deployment, 2 réplicas)
+                                            └──SQL──▶ db (StatefulSet + disco EBS gp3)
+  simulador-normal (Deployment) ──▶ api        ruido de fondo continuo
+  averia-xxxxx (Job de la demo) ──▶ api        30 incidencias de fibra en el 28005
+
+Kubernetes · namespace monitoring (Helm: kube-prometheus-stack)
+  Prometheus ──ServiceMonitor, cada 15 s──▶ api /metrics
+      └─ PrometheusRule CaidaMasiva / ApiCaida ──▶ Alertmanager
+  Grafana ──consultas PromQL──▶ Prometheus      (dashboard Spotter desde un ConfigMap)
 ```
 
 **Cómo se detecta una caída masiva**
