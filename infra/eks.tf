@@ -60,3 +60,13 @@ resource "aws_eks_addon" "ebs_csi" {
 
   depends_on = [aws_eks_addon.pod_identity, aws_iam_role_policy_attachment.ebs_csi]
 }
+
+# La cuenta de servicio "spotter-api" de Kubernetes recibe las credenciales del rol de la API
+resource "aws_eks_pod_identity_association" "api" {
+  cluster_name    = aws_eks_cluster.principal.name
+  namespace       = "spotter"
+  service_account = "spotter-api"
+  role_arn        = aws_iam_role.api.arn
+
+  depends_on = [aws_eks_addon.pod_identity]
+}

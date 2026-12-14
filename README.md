@@ -83,14 +83,28 @@ spotter/
 | Método | Ruta | Descripción |
 |---|---|---|
 | `POST` | `/incidencias` | Registra una incidencia: tipo de servicio, código postal y descripción |
-| `GET` | `/incidencias` | Lista incidencias, filtrables por `codigo_postal` y `tipo` |
+| `GET` | `/incidencias` | Lista incidencias, filtrables por `codigo_postal`, `tipo` y `prioridad` |
 | `GET` | `/masivas` | Zonas con 15 o más incidencias del mismo tipo en los últimos 10 minutos |
 | `GET` | `/health` | Healthcheck |
 | `GET` | `/metrics` | Métricas para Prometheus |
 
+## Clasificación con IA (Amazon Bedrock)
+
+Cada incidencia nueva se clasifica automáticamente con **Amazon Nova Micro** (perfil de inferencia europeo `eu.amazon.nova-micro-v1:0`), a partir del texto que escribe el cliente:
+
+| Campo | Valores |
+|---|---|
+| `categoria` | `sin_servicio`, `lentitud`, `cortes_intermitentes`, `equipo_cliente`, `llamadas`, `otros` |
+| `prioridad` | `alta` (sin servicio), `media` (funciona mal o a ratos), `baja` (resto) |
+
+- **En segundo plano:** la API guarda la incidencia y responde al momento; la clasificación llega uno o dos segundos después. Así una avalancha de incidencias no se frena esperando a la IA.
+- **Tolerante a fallos:** si Bedrock no responde, la incidencia se queda sin clasificar (`null`) y la detección de caídas masivas sigue funcionando igual, porque no depende de la IA.
+- **Permisos mínimos:** en EKS, la API usa un rol de IAM propio (EKS Pod Identity) que solo permite invocar este modelo.
+- **Observable:** métricas `spotter_incidencias_clasificadas_total`, `spotter_ia_clasificaciones_total` y `spotter_ia_latencia_segundos`, con su propia fila en el dashboard de Grafana.
+
 ## Ejecución en local (Docker Compose)
 
-Requisitos: Docker Desktop.
+Requisitos: Docker Desktop y, para la clasificación con IA, la AWS CLI configurada (`aws configure`). Para trabajar sin AWS, pon `IA_ACTIVADA=false` en el `.env`.
 
 ```bash
 cp .env.example .env        # en Windows PowerShell: copy .env.example .env  (y cambia las contraseñas)

@@ -14,6 +14,7 @@ spec:
       labels:
         app: spotter-api
     spec:
+      serviceAccountName: spotter-api   # credenciales de Bedrock via EKS Pod Identity
       containers:
         - name: api
           image: spotter-api   # kustomization.yaml lo sustituye por la imagen de ECR

@@ -64,3 +64,38 @@ resource "aws_iam_role_policy_attachment" "ebs_csi" {
   role       = aws_iam_role.ebs_csi.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy"
 }
+
+# --- Rol de la API (EKS Pod Identity): solo puede invocar el modelo de IA ---
+data "aws_caller_identity" "actual" {}
+
+resource "aws_iam_role" "api" {
+  name = "${var.proyecto}-api"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "pods.eks.amazonaws.com" }
+      Action    = ["sts:AssumeRole", "sts:TagSession"]
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "api_bedrock" {
+  name = "invocar-modelo-ia"
+  role = aws_iam_role.api.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = ["bedrock:InvokeModel"]
+      Resource = [
+        # El perfil de inferencia europeo...
+        "arn:aws:bedrock:${var.region}:${data.aws_caller_identity.actual.account_id}:inference-profile/${var.modelo_bedrock}",
+        # ...y el modelo en las regiones europeas a las que el perfil reparte las peticiones
+        "arn:aws:bedrock:*::foundation-model/${trimprefix(var.modelo_bedrock, "eu.")}",
+      ]
+    }]
+  })
+}

@@ -27,3 +27,9 @@ variable "tipo_capacidad" {
   type        = string
   default     = "ON_DEMAND"
 }
+
+variable "modelo_bedrock" {
+  description = "Perfil de inferencia de Bedrock que usa la API para clasificar incidencias"
+  type        = string
+  default     = "eu.amazon.nova-micro-v1:0"
+}

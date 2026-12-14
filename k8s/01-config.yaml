@@ -7,3 +7,6 @@ metadata:
 data:
   VENTANA_MINUTOS: "10"
   UMBRAL_MASIVA: "15"
+  IA_ACTIVADA: "true"
+  BEDROCK_MODEL_ID: eu.amazon.nova-micro-v1:0
+  AWS_REGION: eu-west-1

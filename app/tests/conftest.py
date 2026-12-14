@@ -23,3 +23,12 @@ def client():
 def codigo_postal():
     """Un codigo postal distinto en cada test, para que no se mezclen sus datos."""
     return f"{random.randint(0, 99999):05d}"
+
+
+@pytest.fixture(autouse=True)
+def ia_desactivada(monkeypatch):
+    """Los tests nunca llaman a Bedrock de verdad: la IA empieza desactivada en cada test.
+    Los tests de IA la activan ellos mismos con una respuesta simulada."""
+    import ia
+
+    monkeypatch.setattr(ia, "IA_ACTIVADA", False)

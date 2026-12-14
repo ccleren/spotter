@@ -28,6 +28,9 @@ def init_db():
             )
             """
         )
+        # Columnas de la clasificacion con IA (se anaden si la tabla ya existia)
+        conn.execute("ALTER TABLE incidencias ADD COLUMN IF NOT EXISTS categoria TEXT")
+        conn.execute("ALTER TABLE incidencias ADD COLUMN IF NOT EXISTS prioridad TEXT")
         # Acelera la consulta de /masivas, que filtra por fecha y agrupa por zona y tipo
         conn.execute(
             """

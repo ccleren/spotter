@@ -7,6 +7,13 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       VENTANA_MINUTOS: "10"
       UMBRAL_MASIVA: "15"
+      # Clasificacion con IA (Amazon Bedrock). Pon "false" para trabajar sin AWS.
+      IA_ACTIVADA: ${IA_ACTIVADA:-true}
+      BEDROCK_MODEL_ID: eu.amazon.nova-micro-v1:0
+      AWS_REGION: eu-west-1
+    volumes:
+      # Credenciales de la AWS CLI de tu ordenador, solo lectura (en Windows: C:\Users\<tu-usuario>\.aws)
+      - ${USERPROFILE:-~}/.aws:/root/.aws:ro
     depends_on:
       db:
         condition: service_healthy

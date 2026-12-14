@@ -7,6 +7,7 @@ resources:
   - 00-namespace.yaml
   - 01-config.yaml
   - 02-storageclass.yaml
+  - 05-serviceaccount.yaml
   - 10-postgres.yaml
   - 20-api.yaml
   - 30-simulador-normal.yaml

@@ -5,11 +5,12 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from enum import Enum
 
-from fastapi import FastAPI, Query
+from fastapi import BackgroundTasks, FastAPI, Query
 from prometheus_client import Counter
 from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel, Field
 
+import ia
 from db import get_conn, init_db
 
 # Una zona tiene una posible caida masiva si recibe UMBRAL_MASIVA incidencias
@@ -23,6 +24,13 @@ INCIDENCIAS_TOTAL = Counter(
     "spotter_incidencias_total",
     "Incidencias recibidas por tipo de servicio y codigo postal",
     ["tipo", "codigo_postal"],
+)
+
+# Metrica de la IA: incidencias ya clasificadas, por categoria y prioridad
+INCIDENCIAS_CLASIFICADAS = Counter(
+    "spotter_incidencias_clasificadas_total",
+    "Incidencias clasificadas por la IA, por categoria y prioridad",
+    ["categoria", "prioridad"],
 )
 
 
@@ -47,6 +55,9 @@ class Incidencia(IncidenciaNueva):
     id: int
     estado: str
     creada_en: datetime
+    # Los rellena la IA en segundo plano; mientras tanto (o si la IA esta desactivada) valen null
+    categoria: str | None = None
+    prioridad: str | None = None
 
 
 @asynccontextmanager
@@ -58,7 +69,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Spotter",
     description="Detecta posibles caidas masivas a partir de las incidencias de clientes.",
-    version="0.3.0",
+    version="0.4.0",
     lifespan=lifespan,
 )
 
@@ -72,9 +83,22 @@ def health():
     return {"status": "ok"}
 
 
+def clasificar_y_guardar(id_incidencia: int, tipo: str, descripcion: str):
+    """Tarea en segundo plano: pide la clasificacion a la IA y la guarda."""
+    resultado = ia.clasificar(tipo, descripcion)
+    if resultado is None:
+        return
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE incidencias SET categoria = %s, prioridad = %s WHERE id = %s",
+            (resultado["categoria"], resultado["prioridad"], id_incidencia),
+        )
+    INCIDENCIAS_CLASIFICADAS.labels(**resultado).inc()
+
+
 @app.post("/incidencias", response_model=Incidencia, status_code=201)
-def crear_incidencia(incidencia: IncidenciaNueva):
-    """Registra una incidencia nueva."""
+def crear_incidencia(incidencia: IncidenciaNueva, tareas: BackgroundTasks):
+    """Registra una incidencia nueva. Si la IA esta activada, se clasifica en segundo plano."""
     with get_conn() as conn:
         fila = conn.execute(
             """
@@ -85,6 +109,8 @@ def crear_incidencia(incidencia: IncidenciaNueva):
             (incidencia.tipo.value, incidencia.codigo_postal, incidencia.descripcion),
         ).fetchone()
     INCIDENCIAS_TOTAL.labels(tipo=incidencia.tipo.value, codigo_postal=incidencia.codigo_postal).inc()
+    if ia.IA_ACTIVADA:
+        tareas.add_task(clasificar_y_guardar, fila["id"], incidencia.tipo.value, incidencia.descripcion)
     return fila
 
 
@@ -92,9 +118,10 @@ def crear_incidencia(incidencia: IncidenciaNueva):
 def listar_incidencias(
     codigo_postal: str | None = None,
     tipo: TipoServicio | None = None,
+    prioridad: str | None = None,
     limite: int = Query(default=50, ge=1, le=500),
 ):
-    """Lista las incidencias mas recientes, con filtros opcionales por zona y tipo."""
+    """Lista las incidencias mas recientes, con filtros opcionales por zona, tipo y prioridad."""
     consulta = "SELECT * FROM incidencias WHERE 1=1"
     parametros = []
     if codigo_postal:
@@ -103,6 +130,9 @@ def listar_incidencias(
     if tipo:
         consulta += " AND tipo = %s"
         parametros.append(tipo.value)
+    if prioridad:
+        consulta += " AND prioridad = %s"
+        parametros.append(prioridad)
     consulta += " ORDER BY creada_en DESC LIMIT %s"
     parametros.append(limite)
 
