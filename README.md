@@ -1,5 +1,7 @@
 # Spotter
 
+[![CI](https://github.com/ccleren/spotter/actions/workflows/ci.yml/badge.svg)](https://github.com/ccleren/spotter/actions/workflows/ci.yml)
+
 Detector de caídas masivas a partir de incidencias de clientes de una operadora de telecomunicaciones.
 
 Cuando una zona acumula muchas incidencias del mismo servicio en pocos minutos (por ejemplo, 30 incidencias de fibra en el 28005 en 10 minutos), Spotter lo detecta como una posible avería masiva, lo muestra en Grafana y lanza una alerta automáticamente.
@@ -65,9 +67,10 @@ En local, `docker compose` levanta las mismas piezas (API, PostgreSQL, simulador
 
 ```
 spotter/
-├── app/                 API FastAPI (código y Dockerfile)
+├── app/                 API FastAPI (código, tests y Dockerfile)
 ├── simulador/           Script que genera incidencias y simula caídas masivas
 ├── monitoring/          Prometheus, alertas, Alertmanager y dashboard de Grafana
+├── .github/workflows/   Pipeline de CI (GitHub Actions)
 ├── infra/               Terraform: VPC, EKS, ECR, IAM
 ├── k8s/                 Manifiestos de Kubernetes
 │   ├── monitoring/      ServiceMonitor y reglas de alerta para Prometheus en EKS
@@ -109,6 +112,24 @@ docker compose run --rm simulador averia --cp 28005 --tipo fibra      # terminal
 ```
 
 Parar todo: `docker compose down`
+
+## Tests e integración continua
+
+La API tiene tests automáticos (`app/tests/`) que se ejecutan contra un PostgreSQL real. Comprueban, entre otras cosas, que una zona se marca como caída masiva justo al llegar al umbral y no antes.
+
+Ejecutarlos en local (con Docker, sin instalar Python):
+
+```bash
+docker compose run --rm -v "${PWD}/app:/app" api sh -c "pip install -q -r requirements-dev.txt && pytest -v"
+```
+
+En cada `git push`, GitHub Actions (`.github/workflows/ci.yml`) ejecuta:
+
+| Job | Qué hace |
+|---|---|
+| Tests y lint | Ruff + pytest contra un PostgreSQL de servicio |
+| Validar Terraform y Kubernetes | `terraform fmt -check`, `terraform validate` y `kubectl kustomize k8s` |
+| Imágenes | Si lo anterior pasa, construye las imágenes de la API y del simulador y, en `main`, las publica en GitHub Container Registry (`ghcr.io/ccleren/spotter-api`, `ghcr.io/ccleren/spotter-simulador`) |
 
 ## Despliegue en AWS (EKS)
 

@@ -1,0 +1,7 @@
+# Lo que no debe entrar en la imagen de la API
+tests/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+requirements-dev.txt

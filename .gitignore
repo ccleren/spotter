@@ -19,3 +19,7 @@ crash.log
 Thumbs.db
 .vscode/
 .idea/
+
+# Tests y lint
+.pytest_cache/
+.ruff_cache/
