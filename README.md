@@ -83,8 +83,13 @@ spotter/
 | Método | Ruta | Descripción |
 |---|---|---|
 | `POST` | `/incidencias` | Registra una incidencia: tipo de servicio, código postal y descripción |
-| `GET` | `/incidencias` | Lista incidencias, filtrables por `codigo_postal`, `tipo` y `prioridad` |
-| `GET` | `/masivas` | Zonas con 15 o más incidencias del mismo tipo en los últimos 10 minutos |
+| `GET` | `/incidencias` | Busca incidencias por `codigo_postal`, `tipo`, `categoria`, `prioridad` y `estado` (admite varios). La cabecera `X-Total-Count` da el total |
+| `PATCH` | `/incidencias/{id}` | Cierra o reabre una incidencia, con un comentario obligatorio |
+| `GET` | `/incidencias/{id}/historial` | Cambios de estado de una incidencia con sus comentarios |
+| `POST` | `/incidencias/cerrar` | Resuelve una avería: cierra todas las incidencias pendientes de una zona y servicio |
+| `POST` | `/incidencias/clasificar-pendientes` | Manda a la IA, en segundo plano, las incidencias que se quedaron sin clasificar |
+| `GET` | `/masivas` | Averías activas: zonas con 15 o más incidencias sin resolver del mismo servicio en los últimos 10 minutos |
+| `GET` | `/` | Panel web de soporte (ver abajo) |
 | `GET` | `/health` | Healthcheck |
 | `GET` | `/metrics` | Métricas para Prometheus |
 
@@ -102,6 +107,18 @@ Cada incidencia nueva se clasifica automáticamente con **Amazon Nova Micro** (p
 - **Permisos mínimos:** en EKS, la API usa un rol de IAM propio (EKS Pod Identity) que solo permite invocar este modelo.
 - **Observable:** métricas `spotter_incidencias_clasificadas_total`, `spotter_ia_clasificaciones_total` y `spotter_ia_latencia_segundos`, con su propia fila en el dashboard de Grafana.
 
+## Panel web de soporte
+
+La propia API sirve un panel en la raíz (`http://localhost:8000` en local, o la dirección del Load Balancer en EKS), hecho con HTML, CSS y JavaScript sin frameworks (`app/static/`). Se actualiza solo cada 5 segundos:
+
+- **Estado de la red:** una franja verde ("Red estable") que pasa a roja con la zona y el servicio afectados cuando hay una posible caída masiva.
+- **Mapa de España** (Leaflet + OpenStreetMap): un círculo por provincia con incidencias sin resolver, situado según las dos primeras cifras del código postal. Crece con el número de incidencias y se pone en ámbar o rojo según la carga.
+- **Zonas:** cada código postal con incidencias recientes. En una zona con avería masiva, el botón *Resolver avería* cierra de una vez todas sus incidencias pendientes de ese servicio.
+- **Abrir incidencia:** formulario para registrar una incidencia a mano.
+- **Buscar incidencias:** filtros por zona, servicio, categoría, prioridad y estado, con el recuento de resultados. Cada incidencia se puede cerrar o reabrir, siempre con un comentario, que queda en su historial.
+
+**Ciclo de vida de una incidencia:** `abierta` → `cerrada` → `reabierta` → `cerrada`… Solo se reabre lo que está cerrado, y las reabiertas siguen contando como pendientes (también para la detección de caídas masivas).
+
 ## Ejecución en local (Docker Compose)
 
 Requisitos: Docker Desktop y, para la clasificación con IA, la AWS CLI configurada (`aws configure`). Para trabajar sin AWS, pon `IA_ACTIVADA=false` en el `.env`.
@@ -113,6 +130,7 @@ docker compose up -d --build
 
 | Servicio | URL |
 |---|---|
+| Panel de soporte | http://localhost:8000 |
 | API (documentación interactiva) | http://localhost:8000/docs |
 | Grafana (usuario `admin`) | http://localhost:3000 |
 | Prometheus (alertas) | http://localhost:9090/alerts |

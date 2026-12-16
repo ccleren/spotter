@@ -102,3 +102,17 @@ def test_metricas_cuentan_incidencias(client, codigo_postal):
     ]
     assert len(linea) == 1
     assert linea[0].endswith(" 1.0")
+
+
+# --- Panel web ---
+
+def test_panel_web_se_sirve_en_la_raiz(client):
+    respuesta = client.get("/")
+    assert respuesta.status_code == 200
+    assert "text/html" in respuesta.headers["content-type"]
+    assert "Spotter" in respuesta.text
+
+
+def test_la_api_sigue_respondiendo_con_el_panel_montado(client):
+    assert client.get("/health").json() == {"status": "ok"}
+    assert client.get("/docs").status_code == 200

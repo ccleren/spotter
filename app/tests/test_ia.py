@@ -60,3 +60,25 @@ def test_api_funciona_aunque_la_ia_falle(client, codigo_postal, monkeypatch):
     assert creada.status_code == 201
     incidencias = client.get("/incidencias", params={"codigo_postal": codigo_postal}).json()
     assert incidencias[0]["categoria"] is None
+
+
+def test_clasificar_pendientes(client, codigo_postal, monkeypatch):
+    # Incidencia creada con la IA desactivada: se queda sin clasificar
+    creada = client.post(
+        "/incidencias",
+        json={"tipo": "tv", "codigo_postal": codigo_postal, "descripcion": "El decodificador no arranca"},
+    ).json()
+    assert creada["categoria"] is None
+
+    monkeypatch.setattr(ia, "IA_ACTIVADA", True)
+    monkeypatch.setattr(ia, "clasificar", lambda tipo, descripcion: {"categoria": "equipo_cliente", "prioridad": "media"})
+    respuesta = client.post("/incidencias/clasificar-pendientes")
+    assert respuesta.status_code == 200
+    assert respuesta.json()["en_cola"] >= 1
+
+    incidencia = client.get("/incidencias", params={"codigo_postal": codigo_postal}).json()[0]
+    assert incidencia["categoria"] == "equipo_cliente"
+
+
+def test_clasificar_pendientes_con_ia_desactivada_da_409(client):
+    assert client.post("/incidencias/clasificar-pendientes").status_code == 409
