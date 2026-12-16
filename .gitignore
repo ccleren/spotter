@@ -23,3 +23,6 @@ Thumbs.db
 # Tests y lint
 .pytest_cache/
 .ruff_cache/
+
+# Configuracion de correo de Alertmanager en EKS (contiene credenciales)
+monitoring/kube-prometheus-correo.yaml

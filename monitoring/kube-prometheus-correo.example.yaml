@@ -1,0 +1,37 @@
+# Avisos por correo (Amazon SES) para Alertmanager en EKS.
+# Copia este archivo como monitoring/kube-prometheus-correo.yaml (excluido de git),
+# rellena los tres valores (salen de infra/correo con "terraform output -raw ...")
+# y anadelo al helm install con: -f monitoring/kube-prometheus-correo.yaml
+
+alertmanager:
+  config:
+    global:
+      smtp_smarthost: email-smtp.eu-west-1.amazonaws.com:587
+      smtp_from: "Spotter <TU_CORREO>"
+      smtp_auth_username: "SMTP_USUARIO"
+      smtp_auth_password: "SMTP_PASSWORD"
+      smtp_require_tls: true
+
+    route:
+      receiver: "null"   # las alertas internas de Kubernetes no se envian
+      group_by: ["alertname", "codigo_postal", "tipo"]
+      group_wait: 10s
+      group_interval: 1m
+      repeat_interval: 1h
+      routes:
+        # Solo las alertas de Spotter llegan por correo
+        - receiver: correo-soporte
+          matchers:
+            - alertname =~ "CaidaMasiva|ApiCaida"
+
+    receivers:
+      - name: "null"
+      - name: correo-soporte
+        email_configs:
+          - to: "TU_CORREO"
+            send_resolved: true
+            headers:
+              Subject: '[Spotter] {{ if eq .Status "firing" }}ALERTA{{ else }}Resuelta{{ end }}: {{ .CommonAnnotations.summary }}'
+
+    templates:
+      - "/etc/alertmanager/config/*.tmpl"

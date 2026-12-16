@@ -71,8 +71,14 @@ jobs:
         working-directory: infra
         run: terraform fmt -check -recursive
 
-      - name: Validar Terraform
+      - name: Validar Terraform (cluster)
         working-directory: infra
+        run: |
+          terraform init -backend=false
+          terraform validate
+
+      - name: Validar Terraform (correo de alertas)
+        working-directory: infra/correo
         run: |
           terraform init -backend=false
           terraform validate

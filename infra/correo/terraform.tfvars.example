@@ -1,0 +1,2 @@
+# Copia este archivo como terraform.tfvars y pon tu correo (terraform.tfvars no se sube a git)
+correo_alertas = "tu-correo@ejemplo.com"

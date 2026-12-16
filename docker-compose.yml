@@ -45,8 +45,28 @@ services:
     image: prom/alertmanager:v0.27.0
     ports:
       - "9093:9093"
+    environment:
+      ALERTAS_CORREO: ${ALERTAS_CORREO:-}
+      SMTP_USUARIO: ${SMTP_USUARIO:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
     volumes:
-      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./monitoring/alertmanager:/etc/alertmanager/plantillas:ro
+    # Si hay correo configurado en el .env, rellena la plantilla con avisos por SES;
+    # si no, usa la configuracion sin correo. Ningun dato sensible queda en el repositorio.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ -n "$$ALERTAS_CORREO" ]; then
+          sed -e "s|__CORREO__|$$ALERTAS_CORREO|g" \
+              -e "s|__SMTP_USUARIO__|$$SMTP_USUARIO|g" \
+              -e "s|__SMTP_PASSWORD__|$$SMTP_PASSWORD|g" \
+              /etc/alertmanager/plantillas/alertmanager-correo.yml > /tmp/alertmanager.yml
+          echo "Alertmanager: avisos por correo a $$ALERTAS_CORREO"
+        else
+          cp /etc/alertmanager/plantillas/alertmanager.yml /tmp/alertmanager.yml
+          echo "Alertmanager: sin correo configurado (ALERTAS_CORREO vacio en el .env)"
+        fi
+        exec /bin/alertmanager --config.file=/tmp/alertmanager.yml --storage.path=/alertmanager
 
   grafana:
     image: grafana/grafana:11.3.1

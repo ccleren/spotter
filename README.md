@@ -4,31 +4,29 @@
 
 Detector de caídas masivas a partir de incidencias de clientes de una operadora de telecomunicaciones.
 
-Cuando una zona acumula muchas incidencias del mismo servicio en pocos minutos (por ejemplo, 30 incidencias de fibra en el 28005 en 10 minutos), Spotter lo detecta como una posible avería masiva, lo muestra en Grafana y lanza una alerta automáticamente.
+Cuando una zona acumula muchas incidencias del mismo servicio en pocos minutos (por ejemplo, 30 incidencias de fibra en el 28005 en 10 minutos), Spotter lo detecta como una posible avería masiva, lo muestra en un panel web y en Grafana y lanza una alerta automáticamente. Además, cada incidencia se clasifica con IA (Amazon Bedrock) por categoría y prioridad, y el equipo de soporte puede buscarlas, cerrarlas y reabrirlas con comentarios.
 
-Proyecto final del Bootcamp Cloud/DevOps: FastAPI + PostgreSQL, Docker, Terraform, Amazon EKS, Prometheus y Grafana.
-
-> En construcción.
+Proyecto final del Bootcamp Cloud/DevOps: FastAPI + PostgreSQL, Docker, Terraform, Amazon EKS, Prometheus, Grafana, Amazon Bedrock y GitHub Actions.
 
 ## Arquitectura
 
 ```text
-                             ┌────────────────────────────────┐
-                             │ Agente de soporte / navegador  │
-                             └────────────────────────────────┘
-                                              │ POST /incidencias · HTTP :80
+┌───────────────────────┐    ┌────────────────────────────────┐
+│  GitHub Actions (CI)  │    │ Agente de soporte (panel web)  │
+└───────────────────────┘    └────────────────────────────────┘
+  tests e imágenes (GHCR)                     │ HTTP :80
 ┌─ AWS · eu-west-1 (creado con Terraform) ────┼────────────────────────────────────────────┐
 │                                             ▼                                            │
-│                            ┌────────────────────────────────┐                            │
-│                            │         Load Balancer          │                            │
-│                            └────────────────────────────────┘                            │
-│                                             │                                            │
-│ ┌─ Clúster EKS · 2 nodos t3.medium ─────────┼──────────────────────────────────────────┐ │
-│ │                                           │                                          │ │
-│ │ ┌─ namespace spotter ─────────────────────┼────────────────────────────────────────┐ │ │
-│ │ │                                         ▼                                        │ │ │
-│ │ │  ┌────────────────────┐      ┌────────────────────┐      ┌────────────────────┐  │ │ │
-│ │ │  │     Simulador      │─────►│    API FastAPI     │─────►│     PostgreSQL     │  │ │ │
+│                            ┌────────────────────────────────┐   ┌────────────────────┐   │
+│                            │         Load Balancer          │   │   Amazon Bedrock   │   │
+│                            └────────────────────────────────┘   └────────────────────┘   │
+│                                             │                              ▲             │
+│ ┌─ Clúster EKS · 2 nodos t3.medium ─────────┼──────────────────────────────┼───────────┐ │
+│ │                                           │               clasifica (IA) │           │ │
+│ │ ┌─ namespace spotter ─────────────────────┼──────────────────────────────┼─────────┐ │ │
+│ │ │                                         ▼     ┌────────────────────────┘         │ │ │
+│ │ │  ┌────────────────────┐      ┌────────────────┴───┐      ┌────────────────────┐  │ │ │
+│ │ │  │     Simulador      │─────►│  API + panel web   │─────►│     PostgreSQL     │  │ │ │
 │ │ │  │  + Job de avería   │ POST │     2 réplicas     │ SQL  │    StatefulSet     │  │ │ │
 │ │ │  └────────────────────┘      └────────────────────┘      └────────────────────┘  │ │ │
 │ │ │                                         ▲                  ▲ disco EBS gp3 (CSI) │ │ │
@@ -38,7 +36,7 @@ Proyecto final del Bootcamp Cloud/DevOps: FastAPI + PostgreSQL, Docker, Terrafor
 │ │ │                                         │                                        │ │ │
 │ │ │  ┌────────────────────┐      ┌────────────────────┐      ┌────────────────────┐  │ │ │
 │ │ │  │      Grafana       │─────►│     Prometheus     │─────►│    Alertmanager    │  │ │ │
-│ │ │  │ dashboard Spotter  │PromQL│  reglas de alerta  │alerta│       avisos       │  │ │ │
+│ │ │  │ dashboard Spotter  │PromQL│  reglas de alerta  │alerta│   correo por SES   │  │ │ │
 │ │ │  └────────────────────┘      └────────────────────┘      └────────────────────┘  │ │ │
 │ │ │                                                                                  │ │ │
 │ │ └──────────────────────────────────────────────────────────────────────────────────┘ │ │
@@ -46,8 +44,8 @@ Proyecto final del Bootcamp Cloud/DevOps: FastAPI + PostgreSQL, Docker, Terrafor
 │ └─────────────────────▲────────────────────────────────────────────────────────────────┘ │
 │                       │ imágenes                                                         │
 │   ┌──────────────────────────────────────┐    ┌──────────────────────────────────────┐   │
-│   │              Amazon ECR              │    │                 IAM                  │   │
-│   │   spotter-api · spotter-simulador    │    │     roles EKS · nodos · EBS CSI      │   │
+│   │              Amazon ECR              │    │          IAM (Pod Identity)          │   │
+│   │   spotter-api · spotter-simulador    │    │    rol API: Bedrock · rol EBS CSI    │   │
 │   └──────────────────────────────────────┘    └──────────────────────────────────────┘   │
 │                                                                                          │
 └──────────────────────────────────────────────────────────────────────────────────────────┘
@@ -71,7 +69,8 @@ spotter/
 ├── simulador/           Script que genera incidencias y simula caídas masivas
 ├── monitoring/          Prometheus, alertas, Alertmanager y dashboard de Grafana
 ├── .github/workflows/   Pipeline de CI (GitHub Actions)
-├── infra/               Terraform: VPC, EKS, ECR, IAM
+├── infra/               Terraform del clúster (efímero): VPC, EKS, ECR, IAM
+│   └── correo/          Terraform del correo de alertas (permanente): Amazon SES
 ├── k8s/                 Manifiestos de Kubernetes
 │   ├── monitoring/      ServiceMonitor y reglas de alerta para Prometheus en EKS
 │   └── demo/            Job que simula una caída masiva dentro del clúster
@@ -144,6 +143,40 @@ docker compose run --rm simulador averia --cp 28005 --tipo fibra      # terminal
 ```
 
 Parar todo: `docker compose down`
+
+## Avisos por correo (Amazon SES)
+
+Cuando salta una alerta (`CaidaMasiva` o `ApiCaida`), Alertmanager envía un correo a través de Amazon SES, y otro cuando la avería se resuelve.
+
+La configuración del correo es **infraestructura permanente**: va en `infra/correo/`, con su propio estado de Terraform, para que el `terraform destroy` del clúster no la borre. Así el correo verificado y las credenciales se conservan entre sesiones. Es gratuita: solo se paga por correo enviado (céntimos).
+
+**Una sola vez:**
+
+```powershell
+cd infra/correo
+copy terraform.tfvars.example terraform.tfvars   # y pon tu correo dentro
+terraform init
+terraform apply
+```
+
+AWS envía un correo de verificación a esa dirección: hay que abrirlo y pulsar el enlace. Mientras la cuenta de SES esté en modo sandbox, solo se puede enviar a direcciones verificadas (en este caso, la misma).
+
+**En local:** añade al `.env` el correo y las credenciales SMTP, que se obtienen con:
+
+```powershell
+terraform output -raw smtp_usuario
+terraform output -raw smtp_password
+```
+
+```
+ALERTAS_CORREO=tu-correo@ejemplo.com
+SMTP_USUARIO=...
+SMTP_PASSWORD=...
+```
+
+Al arrancar, `docker compose logs alertmanager` debe mostrar `Alertmanager: avisos por correo a ...`. Sin estos valores, Alertmanager funciona igual pero sin enviar correos.
+
+**En EKS:** copia `monitoring/kube-prometheus-correo.example.yaml` como `monitoring/kube-prometheus-correo.yaml` (excluido de git), rellena los mismos tres valores y añádelo al `helm install` (ver el despliegue). Solo las alertas de Spotter se envían por correo; las alertas internas de Kubernetes se descartan.
 
 ## Tests e integración continua
 
@@ -222,8 +255,11 @@ helm repo update
 helm install monitoring prometheus-community/kube-prometheus-stack `
   -n monitoring --create-namespace `
   -f monitoring/kube-prometheus-values.yaml `
+  -f monitoring/kube-prometheus-correo.yaml `
   --set grafana.adminPassword=<elige-una-contraseña> `
   --timeout 10m
+
+# Sin avisos por correo, quita la línea -f monitoring/kube-prometheus-correo.yaml
 
 kubectl create configmap spotter-dashboard -n monitoring --from-file=monitoring/grafana/dashboards/spotter.json
 kubectl label configmap spotter-dashboard -n monitoring grafana_dashboard=1
@@ -265,3 +301,38 @@ Comprobar que no queda nada cobrando (ambos comandos deben devolver `[]`):
 aws ec2 describe-volumes --filters Name=tag-key,Values=kubernetes.io/created-for/pvc/name --query "Volumes[].VolumeId"
 aws elb describe-load-balancers --query "LoadBalancerDescriptions[].LoadBalancerName"
 ```
+
+## Costes
+
+Todo el entorno de AWS se crea al empezar a trabajar y se destruye al terminar (`terraform destroy`), así que solo se paga por las horas de uso. Precios on-demand en eu-west-1, en dólares y sin IVA:
+
+| Recurso | Configuración | Coste aproximado por hora |
+|---|---|---|
+| Control plane de EKS | 1 clúster con soporte estándar | 0,100 $ |
+| Nodos EC2 | 2 × t3.medium | 0,091 $ |
+| Load Balancer | 1, con sus IPs públicas | ~0,040 $ |
+| IPv4 públicas de los nodos | 2 | 0,010 $ |
+| Discos EBS gp3 | Nodos + PostgreSQL | ~0,005 $ |
+| **Total con el clúster encendido** | | **~0,25 $** |
+
+Fuera del clúster, el coste es casi nulo: el repositorio de ECR ocupa menos de 1 GB, cada clasificación con Amazon Nova Micro cuesta una fracción de céntimo y GitHub Actions entra en los minutos gratuitos de GitHub.
+
+**Decisiones para mantener el coste bajo:**
+- Desarrollo y pruebas en local con Docker Compose (gratis). EKS solo para validar el despliegue y grabar la demo, en sesiones de 1-2 horas (unos 0,30-0,50 $ cada una).
+- Subredes públicas sin NAT Gateway, que costaría unos 0,045 $/h más.
+- PostgreSQL dentro del clúster en lugar de RDS o Aurora, que estarían siempre encendidos.
+- Alerta de AWS Budgets para detectar cualquier recurso olvidado.
+
+## Limitaciones y mejoras futuras
+
+Decisiones tomadas a propósito para un proyecto de demostración, y lo que cambiaría en un entorno real:
+
+- **Sin autenticación:** el panel y la API no piden usuario. En producción irían detrás de un login (por ejemplo, Amazon Cognito) y con HTTPS en el Load Balancer.
+- **Red simplificada:** los nodos están en subredes públicas para no pagar un NAT Gateway. En producción irían en subredes privadas.
+- **PostgreSQL en el clúster, con una sola réplica y sin copias de seguridad.** En producción usaría Amazon RDS con Multi-AZ y backups automáticos.
+- **Estado de Terraform en local.** Con más de una persona, iría en un backend remoto (S3 con bloqueo).
+- **Sin autoescalado:** la API tiene 2 réplicas fijas. Se podría añadir un HorizontalPodAutoscaler según la CPU o las peticiones.
+- **La IA no conoce toda la jerga técnica:** por ejemplo, confunde la luz LOS en rojo (sin señal de fibra) con un problema del equipo del cliente. Se corrige añadiendo ese conocimiento al prompt.
+- **Dos visiones de una caída masiva:** `/masivas` y el panel cuentan las incidencias *sin resolver* (al cerrarlas, la alerta desaparece), mientras que Prometheus mide las que *entraron* en los últimos 10 minutos. Además, con varias réplicas, `increase()` de Prometheus subestima un poco el total. La cifra exacta es la de `/masivas`.
+- **El despliegue en EKS es manual** (siguiendo esta guía). El siguiente paso sería que GitHub Actions publicara en ECR y desplegara en el clúster tras cada cambio en `main`.
+
