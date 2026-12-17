@@ -1,14 +1,56 @@
-# Spotter
+# 📡 Spotter — detector de caídas masivas
 
 [![CI](https://github.com/ccleren/spotter/actions/workflows/ci.yml/badge.svg)](https://github.com/ccleren/spotter/actions/workflows/ci.yml)
+[![Terraform](https://img.shields.io/badge/Terraform-AWS-7B42BC?logo=terraform&logoColor=white)](infra/)
+[![Amazon EKS](https://img.shields.io/badge/Amazon-EKS-FF9900?logo=kubernetes&logoColor=white)](k8s/)
+[![Python](https://img.shields.io/badge/Python-3.12%20·%20FastAPI-3776AB?logo=python&logoColor=white)](app/)
+[![Docker](https://img.shields.io/badge/Docker-Compose%20·%20ECR-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
+[![Prometheus](https://img.shields.io/badge/Prometheus-Alertmanager-E6522C?logo=prometheus&logoColor=white)](monitoring/)
+[![Grafana](https://img.shields.io/badge/Grafana-dashboard-F46800?logo=grafana&logoColor=white)](monitoring/grafana/)
+[![Amazon Bedrock](https://img.shields.io/badge/Amazon-Bedrock%20·%20Nova%20Micro-FF9900)](app/ia.py)
 
-Detector de caídas masivas a partir de incidencias de clientes de una operadora de telecomunicaciones.
+Detector de **caídas masivas** a partir de las incidencias de clientes de una operadora de telecomunicaciones. Cuando una zona acumula muchas incidencias del mismo servicio en pocos minutos (por ejemplo, 30 de fibra en el 28005 en 10 minutos), Spotter lo marca como **posible avería masiva**, lo muestra en un **panel web** y en **Grafana** y **avisa por correo**. Cada incidencia se clasifica con **IA (Amazon Bedrock)** por categoría y prioridad, y el equipo de soporte puede buscarlas, cerrarlas y reabrirlas con comentarios.
 
-Cuando una zona acumula muchas incidencias del mismo servicio en pocos minutos (por ejemplo, 30 incidencias de fibra en el 28005 en 10 minutos), Spotter lo detecta como una posible avería masiva, lo muestra en un panel web y en Grafana y lanza una alerta automáticamente. Además, cada incidencia se clasifica con IA (Amazon Bedrock) por categoría y prioridad, y el equipo de soporte puede buscarlas, cerrarlas y reabrirlas con comentarios.
+Todo corre en **Amazon EKS**, creado con **Terraform**, con imágenes en **ECR**, monitorización con **Prometheus y Grafana** e integración continua con **GitHub Actions**.
 
-Proyecto final del Bootcamp Cloud/DevOps: FastAPI + PostgreSQL, Docker, Terraform, Amazon EKS, Prometheus, Grafana, Amazon Bedrock y GitHub Actions.
+> Proyecto final del Bootcamp Cloud/DevOps. Nace de mi trabajo en soporte: en una avería masiva no llega un aviso único, sino decenas de incidencias sueltas que cada agente diagnostica por separado.
 
-## Arquitectura
+---
+
+## 🎬 Demo
+
+Capturas de un despliegue real en EKS (`eu-west-1`) durante una caída masiva simulada de fibra en el 28005.
+
+![Panel de soporte con una posible caída masiva de fibra en el 28005](docs/capturas/panel.png)
+
+| Dashboard de Grafana | Correo de Alertmanager (Amazon SES) |
+|---|---|
+| ![Dashboard de Grafana con una zona en caída masiva](docs/capturas/grafana.png) | ![Correo de alerta CaidaMasiva](docs/capturas/correo.png) |
+
+<details>
+<summary>Búsqueda de incidencias clasificadas por la IA</summary>
+
+![Tabla de incidencias con categoría y prioridad asignadas por la IA](docs/capturas/incidencias.png)
+
+</details>
+
+---
+
+## 📦 Qué incluye
+
+- 🚨 **Detección de caídas masivas**: 15 o más incidencias del mismo servicio y zona en 10 minutos. Regla `CaidaMasiva` en Prometheus y endpoint `/masivas` con el recuento exacto.
+- 🖥️ **Panel de soporte**: estado de la red, mapa de España por provincias (Leaflet), zonas afectadas, alta y búsqueda de incidencias con filtros, y cierre o reapertura siempre con comentario e historial. HTML, CSS y JavaScript sin frameworks.
+- 🧠 **Clasificación con IA**: Amazon Nova Micro asigna categoría y prioridad en segundo plano. Si Bedrock falla, la detección sigue funcionando.
+- 📊 **Monitorización**: dashboard de Grafana con la avería, el ranking de zonas, peticiones, latencia, CPU, memoria y una fila para la IA.
+- 📧 **Alertas por correo**: Alertmanager avisa por Amazon SES al saltar y al resolverse la avería, y también si la API se cae (`ApiCaida`).
+- ☁️ **Terraform en dos partes**: `infra/` (VPC, EKS, ECR, IAM; se crea y se destruye en cada sesión) e `infra/correo/` (SES, permanente y gratuita).
+- 🔐 **Mínimo privilegio con EKS Pod Identity**: la API solo puede invocar el modelo de Bedrock y el driver EBS CSI tiene su propio rol. Ninguna clave en el repositorio.
+- 🔁 **CI con GitHub Actions**: Ruff, 32 tests contra un PostgreSQL real, validación de Terraform y Kubernetes, y publicación de imágenes en GHCR.
+- 🧪 **Simulador**: genera ruido de fondo y lanza averías, en local o como Job dentro del clúster.
+
+---
+
+## 🗺️ Arquitectura
 
 ```text
 ┌───────────────────────┐    ┌────────────────────────────────┐
@@ -51,289 +93,182 @@ Proyecto final del Bootcamp Cloud/DevOps: FastAPI + PostgreSQL, Docker, Terrafor
 └──────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-En local, `docker compose` levanta las mismas piezas (API, PostgreSQL, simulador, Prometheus, Alertmanager y Grafana) en una sola máquina, sin AWS.
+En local, `docker compose` levanta las mismas piezas (API, PostgreSQL, simulador, Prometheus, Alertmanager y Grafana) sin AWS.
 
-**Cómo se detecta una caída masiva**
+### Cómo se detecta una caída masiva
 
-1. Las incidencias llegan a la API (`POST /incidencias`) y se guardan en PostgreSQL.
-2. Cada incidencia suma 1 a la métrica `spotter_incidencias_total{tipo, codigo_postal}`.
-3. Prometheus lee esa métrica cada 15 segundos y evalúa la regla `CaidaMasiva`: 15 o más incidencias del mismo servicio en la misma zona en los últimos 10 minutos.
-4. Si se cumple durante 30 segundos, la alerta pasa a *firing*, Alertmanager la recibe y Grafana marca la zona en rojo.
-5. `GET /masivas` da la misma información con el recuento exacto, consultando directamente la base de datos.
+1. Cada incidencia (`POST /incidencias`) se guarda en PostgreSQL y suma 1 a `spotter_incidencias_total{tipo, codigo_postal}`.
+2. Prometheus lee la métrica cada 15 s y evalúa `CaidaMasiva`: 15 o más incidencias del mismo servicio y zona en 10 minutos.
+3. Si se cumple durante 30 s, la alerta pasa a *firing*, Alertmanager envía el correo y Grafana marca la zona en rojo.
+4. El panel consulta `/masivas`, que cuenta en la base de datos las incidencias **sin resolver**. Al resolver la avería, la franja vuelve a verde.
 
-## Estructura
+---
 
-```
-spotter/
-├── app/                 API FastAPI (código, tests y Dockerfile)
-├── simulador/           Script que genera incidencias y simula caídas masivas
-├── monitoring/          Prometheus, alertas, Alertmanager y dashboard de Grafana
-├── .github/workflows/   Pipeline de CI (GitHub Actions)
-├── infra/               Terraform del clúster (efímero): VPC, EKS, ECR, IAM
-│   └── correo/          Terraform del correo de alertas (permanente): Amazon SES
-├── k8s/                 Manifiestos de Kubernetes
-│   ├── monitoring/      ServiceMonitor y reglas de alerta para Prometheus en EKS
-│   └── demo/            Job que simula una caída masiva dentro del clúster
-└── docker-compose.yml   Entorno local completo
-```
-
-## API
+## 📡 API
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `POST` | `/incidencias` | Registra una incidencia: tipo de servicio, código postal y descripción |
-| `GET` | `/incidencias` | Busca incidencias por `codigo_postal`, `tipo`, `categoria`, `prioridad` y `estado` (admite varios). La cabecera `X-Total-Count` da el total |
-| `PATCH` | `/incidencias/{id}` | Cierra o reabre una incidencia, con un comentario obligatorio |
-| `GET` | `/incidencias/{id}/historial` | Cambios de estado de una incidencia con sus comentarios |
-| `POST` | `/incidencias/cerrar` | Resuelve una avería: cierra todas las incidencias pendientes de una zona y servicio |
-| `POST` | `/incidencias/clasificar-pendientes` | Manda a la IA, en segundo plano, las incidencias que se quedaron sin clasificar |
-| `GET` | `/masivas` | Averías activas: zonas con 15 o más incidencias sin resolver del mismo servicio en los últimos 10 minutos |
-| `GET` | `/` | Panel web de soporte (ver abajo) |
-| `GET` | `/health` | Healthcheck |
-| `GET` | `/metrics` | Métricas para Prometheus |
+| `POST` | `/incidencias` | Registra una incidencia: servicio, código postal y descripción |
+| `GET` | `/incidencias` | Busca por `codigo_postal`, `tipo`, `categoria`, `prioridad` y `estado`. Total en la cabecera `X-Total-Count` |
+| `PATCH` | `/incidencias/{id}` | Cierra o reabre una incidencia, con comentario obligatorio |
+| `GET` | `/incidencias/{id}/historial` | Cambios de estado con sus comentarios |
+| `POST` | `/incidencias/cerrar` | Resuelve una avería: cierra las incidencias pendientes de una zona y servicio |
+| `POST` | `/incidencias/clasificar-pendientes` | Manda a la IA las incidencias sin clasificar |
+| `GET` | `/masivas` | Averías activas con su recuento |
+| `GET` | `/` · `/docs` · `/health` · `/metrics` | Panel web, documentación, healthcheck y métricas |
 
-## Clasificación con IA (Amazon Bedrock)
+**Clasificación con IA:** `categoria` (`sin_servicio`, `lentitud`, `cortes_intermitentes`, `equipo_cliente`, `llamadas`, `otros`) y `prioridad` (`alta`, `media`, `baja`), con el perfil de inferencia europeo `eu.amazon.nova-micro-v1:0`. El prompt (`app/ia.py`) incluye conocimiento del sector, como que la luz LOS en rojo significa que no llega señal de fibra.
 
-Cada incidencia nueva se clasifica automáticamente con **Amazon Nova Micro** (perfil de inferencia europeo `eu.amazon.nova-micro-v1:0`), a partir del texto que escribe el cliente:
+**Ciclo de vida de una incidencia:** `abierta` → `cerrada` → `reabierta` → `cerrada`… Las reabiertas siguen contando como pendientes.
 
-| Campo | Valores |
-|---|---|
-| `categoria` | `sin_servicio`, `lentitud`, `cortes_intermitentes`, `equipo_cliente`, `llamadas`, `otros` |
-| `prioridad` | `alta` (sin servicio), `media` (funciona mal o a ratos), `baja` (resto) |
+---
 
-- **En segundo plano:** la API guarda la incidencia y responde al momento; la clasificación llega uno o dos segundos después. Así una avalancha de incidencias no se frena esperando a la IA.
-- **Tolerante a fallos:** si Bedrock no responde, la incidencia se queda sin clasificar (`null`) y la detección de caídas masivas sigue funcionando igual, porque no depende de la IA.
-- **Permisos mínimos:** en EKS, la API usa un rol de IAM propio (EKS Pod Identity) que solo permite invocar este modelo.
-- **Observable:** métricas `spotter_incidencias_clasificadas_total`, `spotter_ia_clasificaciones_total` y `spotter_ia_latencia_segundos`, con su propia fila en el dashboard de Grafana.
+## 📁 Estructura
 
-## Panel web de soporte
+```
+spotter/
+├── app/                 API FastAPI, panel web (static/), IA, tests y Dockerfile
+├── simulador/           Genera incidencias y simula caídas masivas
+├── monitoring/          Prometheus, alertas, Alertmanager y dashboard de Grafana
+├── infra/               Terraform del clúster (efímero): VPC, EKS, ECR, IAM
+│   └── correo/          Terraform del correo de alertas (permanente): Amazon SES
+├── k8s/                 Manifiestos de Kubernetes (kustomize)
+│   ├── monitoring/      ServiceMonitor y reglas de alerta
+│   └── demo/            Job que simula una caída masiva
+├── .github/workflows/   CI con GitHub Actions
+└── docker-compose.yml   Entorno local completo
+```
 
-La propia API sirve un panel en la raíz (`http://localhost:8000` en local, o la dirección del Load Balancer en EKS), hecho con HTML, CSS y JavaScript sin frameworks (`app/static/`). Se actualiza solo cada 5 segundos:
+---
 
-- **Estado de la red:** una franja verde ("Red estable") que pasa a roja con la zona y el servicio afectados cuando hay una posible caída masiva.
-- **Mapa de España** (Leaflet + OpenStreetMap): un círculo por provincia con incidencias sin resolver, situado según las dos primeras cifras del código postal. Crece con el número de incidencias y se pone en ámbar o rojo según la carga.
-- **Zonas:** cada código postal con incidencias recientes. En una zona con avería masiva, el botón *Resolver avería* cierra de una vez todas sus incidencias pendientes de ese servicio.
-- **Abrir incidencia:** formulario para registrar una incidencia a mano.
-- **Buscar incidencias:** filtros por zona, servicio, categoría, prioridad y estado, con el recuento de resultados. Cada incidencia se puede cerrar o reabrir, siempre con un comentario, que queda en su historial.
+## 🚀 Cómo levantarlo
 
-**Ciclo de vida de una incidencia:** `abierta` → `cerrada` → `reabierta` → `cerrada`… Solo se reabre lo que está cerrado, y las reabiertas siguen contando como pendientes (también para la detección de caídas masivas).
+### En local (Docker Compose)
 
-## Ejecución en local (Docker Compose)
-
-Requisitos: Docker Desktop y, para la clasificación con IA, la AWS CLI configurada (`aws configure`). Para trabajar sin AWS, pon `IA_ACTIVADA=false` en el `.env`.
+Requisitos: Docker Desktop y, para la IA, la AWS CLI configurada. Sin AWS, pon `IA_ACTIVADA=false` en el `.env`.
 
 ```bash
-cp .env.example .env        # en Windows PowerShell: copy .env.example .env  (y cambia las contraseñas)
+cp .env.example .env              # PowerShell: copy .env.example .env  (y cambia las contraseñas)
 docker compose up -d --build
+docker compose run --rm simulador normal                            # ruido de fondo
+docker compose run --rm simulador averia --cp 28005 --tipo fibra    # la avería (otra terminal)
+docker compose down               # parar
 ```
 
-| Servicio | URL |
-|---|---|
-| Panel de soporte | http://localhost:8000 |
-| API (documentación interactiva) | http://localhost:8000/docs |
-| Grafana (usuario `admin`) | http://localhost:3000 |
-| Prometheus (alertas) | http://localhost:9090/alerts |
-| Alertmanager | http://localhost:9093 |
+Panel en http://localhost:8000 · API en http://localhost:8000/docs · Grafana en http://localhost:3000 · Prometheus en http://localhost:9090/alerts · Alertmanager en http://localhost:9093
 
-Simular una caída masiva:
-
-```bash
-docker compose run --rm simulador normal                              # terminal 1: ruido de fondo
-docker compose run --rm simulador averia --cp 28005 --tipo fibra      # terminal 2: la avería
-```
-
-Parar todo: `docker compose down`
-
-## Avisos por correo (Amazon SES)
-
-Cuando salta una alerta (`CaidaMasiva` o `ApiCaida`), Alertmanager envía un correo a través de Amazon SES, y otro cuando la avería se resuelve.
-
-La configuración del correo es **infraestructura permanente**: va en `infra/correo/`, con su propio estado de Terraform, para que el `terraform destroy` del clúster no la borre. Así el correo verificado y las credenciales se conservan entre sesiones. Es gratuita: solo se paga por correo enviado (céntimos).
-
-**Una sola vez:**
+### Avisos por correo (una sola vez)
 
 ```powershell
 cd infra/correo
 copy terraform.tfvars.example terraform.tfvars   # y pon tu correo dentro
 terraform init
-terraform apply
-```
-
-AWS envía un correo de verificación a esa dirección: hay que abrirlo y pulsar el enlace. Mientras la cuenta de SES esté en modo sandbox, solo se puede enviar a direcciones verificadas (en este caso, la misma).
-
-**En local:** añade al `.env` el correo y las credenciales SMTP, que se obtienen con:
-
-```powershell
+terraform apply                                  # después, pulsa el enlace del correo de verificación de AWS
 terraform output -raw smtp_usuario
 terraform output -raw smtp_password
 ```
 
+Pon esos valores y tu correo en `ALERTAS_CORREO`, `SMTP_USUARIO` y `SMTP_PASSWORD` del `.env` (local) y en `monitoring/kube-prometheus-correo.yaml`, copiado del `.example` (EKS). Los dos archivos están excluidos de git. Sin ellos, todo funciona igual pero sin correos.
+
+### En AWS (EKS)
+
+Requisitos: AWS CLI, Terraform, kubectl, Helm y Docker. Comandos en PowerShell.
+
+> El clúster cuesta unos **0,25 $/h** mientras existe. Destrúyelo al terminar.
+
+```powershell
+# 1. Infraestructura (unos 15 minutos)
+cd infra; terraform init; terraform apply; cd ..
+aws eks update-kubeconfig --region eu-west-1 --name spotter-eks
+
+# 2. Imágenes en ECR
+$ACCOUNT = aws sts get-caller-identity --query Account --output text
+$ECR = "$ACCOUNT.dkr.ecr.eu-west-1.amazonaws.com"
+aws ecr get-login-password --region eu-west-1 | docker login --username AWS --password-stdin $ECR
+docker build -t "$ECR/spotter-api:2.0" ./app;             docker push "$ECR/spotter-api:2.0"
+docker build -t "$ECR/spotter-simulador:2.0" ./simulador; docker push "$ECR/spotter-simulador:2.0"
+
+# 3. Aplicación
+kubectl create namespace spotter
+kubectl create secret generic spotter-db -n spotter `
+  --from-literal=POSTGRES_USER=spotter --from-literal=POSTGRES_PASSWORD=<contraseña> --from-literal=POSTGRES_DB=spotter
+kubectl kustomize k8s | ForEach-Object { $_ -replace 'ACCOUNT_ID', $ACCOUNT } | kubectl apply -f -
+kubectl get svc spotter-api -n spotter      # EXTERNAL-IP = dirección del panel
+
+# 4. Monitorización
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm install monitoring prometheus-community/kube-prometheus-stack -n monitoring --create-namespace `
+  -f monitoring/kube-prometheus-values.yaml -f monitoring/kube-prometheus-correo.yaml `
+  --set grafana.adminPassword=<contraseña> --timeout 10m
+kubectl create configmap spotter-dashboard -n monitoring --from-file=monitoring/grafana/dashboards/spotter.json
+kubectl label configmap spotter-dashboard -n monitoring grafana_dashboard=1
+kubectl apply -f k8s/monitoring/
+
+# 5. Demo: lanzar una caída masiva
+(Get-Content k8s/demo/averia-job.yaml) -replace 'ACCOUNT_ID', $ACCOUNT | kubectl create -f -
 ```
-ALERTAS_CORREO=tu-correo@ejemplo.com
-SMTP_USUARIO=...
-SMTP_PASSWORD=...
+
+Grafana y Prometheus, cada uno en su terminal:
+
+```powershell
+kubectl port-forward svc/monitoring-grafana 3000:80 -n monitoring
+kubectl port-forward svc/monitoring-kube-prometheus-prometheus 9090 -n monitoring
 ```
 
-Al arrancar, `docker compose logs alertmanager` debe mostrar `Alertmanager: avisos por correo a ...`. Sin estos valores, Alertmanager funciona igual pero sin enviar correos.
+### Destruir
 
-**En EKS:** copia `monitoring/kube-prometheus-correo.example.yaml` como `monitoring/kube-prometheus-correo.yaml` (excluido de git), rellena los mismos tres valores y añádelo al `helm install` (ver el despliegue). Solo las alertas de Spotter se envían por correo; las alertas internas de Kubernetes se descartan.
+Primero lo que crea Kubernetes en AWS (el Load Balancer y el disco de PostgreSQL); si no, quedan recursos cobrando y Terraform no puede borrar la VPC.
 
-## Tests e integración continua
+```powershell
+helm uninstall monitoring -n monitoring
+kubectl delete namespace spotter monitoring
+cd infra; terraform destroy               # dentro de infra/, nunca en infra/correo
 
-La API tiene tests automáticos (`app/tests/`) que se ejecutan contra un PostgreSQL real. Comprueban, entre otras cosas, que una zona se marca como caída masiva justo al llegar al umbral y no antes.
+# Ambos deben devolver []
+aws elb describe-load-balancers --region eu-west-1 --query "LoadBalancerDescriptions[].DNSName"
+aws ec2 describe-volumes --region eu-west-1 --filters Name=status,Values=available --query "Volumes[].VolumeId"
+```
 
-Ejecutarlos en local (con Docker, sin instalar Python):
+---
+
+## 🧪 Tests e integración continua
 
 ```bash
 docker compose run --rm -v "${PWD}/app:/app" api sh -c "pip install -q -r requirements-dev.txt && pytest -v"
 ```
 
-En cada `git push`, GitHub Actions (`.github/workflows/ci.yml`) ejecuta:
-
-| Job | Qué hace |
+| Job de GitHub Actions | Qué hace |
 |---|---|
-| Tests y lint | Ruff + pytest contra un PostgreSQL de servicio |
+| Tests y lint | Ruff + 32 tests con pytest contra un PostgreSQL de servicio |
 | Validar Terraform y Kubernetes | `terraform fmt -check`, `terraform validate` y `kubectl kustomize k8s` |
-| Imágenes | Si lo anterior pasa, construye las imágenes de la API y del simulador y, en `main`, las publica en GitHub Container Registry (`ghcr.io/ccleren/spotter-api`, `ghcr.io/ccleren/spotter-simulador`) |
+| Imágenes | En `main`, construye y publica las imágenes en GHCR |
 
-## Despliegue en AWS (EKS)
+---
 
-Requisitos: AWS CLI configurada, Terraform, kubectl, Helm y Docker. Los comandos están en PowerShell.
+## 💰 Coste
 
-> El clúster cuesta unos 0,25 $/h mientras existe. Destrúyelo al terminar (último apartado).
+El entorno de AWS se crea al empezar y se destruye al terminar, así que solo se pagan las horas de uso (on-demand, eu-west-1, sin IVA):
 
-### 1. Infraestructura
-
-```powershell
-cd infra
-terraform init
-terraform apply          # unos 15 minutos
-cd ..
-
-aws eks update-kubeconfig --region eu-west-1 --name spotter-eks
-kubectl get nodes        # deben aparecer 2 nodos en estado Ready
-```
-
-### 2. Imágenes en ECR
-
-```powershell
-$ACCOUNT = aws sts get-caller-identity --query Account --output text
-$ECR = "$ACCOUNT.dkr.ecr.eu-west-1.amazonaws.com"
-
-aws ecr get-login-password --region eu-west-1 | docker login --username AWS --password-stdin $ECR
-
-docker build -t "$ECR/spotter-api:2.0" ./app
-docker push "$ECR/spotter-api:2.0"
-
-docker build -t "$ECR/spotter-simulador:2.0" ./simulador
-docker push "$ECR/spotter-simulador:2.0"
-```
-
-### 3. Aplicación
-
-```powershell
-kubectl create namespace spotter
-kubectl create secret generic spotter-db -n spotter `
-  --from-literal=POSTGRES_USER=spotter `
-  --from-literal=POSTGRES_PASSWORD=<elige-una-contraseña> `
-  --from-literal=POSTGRES_DB=spotter
-
-# Sustituye ACCOUNT_ID por tu cuenta al vuelo, sin modificar los archivos del repositorio
-kubectl kustomize k8s | ForEach-Object { $_ -replace 'ACCOUNT_ID', $ACCOUNT } | kubectl apply -f -
-
-kubectl get pods -n spotter -w      # esperar a que todos estén Running (Ctrl+C para salir)
-kubectl get svc spotter-api -n spotter   # EXTERNAL-IP = dirección pública de la API
-```
-
-La dirección del balanceador tarda 2-3 minutos en responder: `http://<EXTERNAL-IP>/health`
-
-### 4. Monitorización
-
-```powershell
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-helm repo update
-helm install monitoring prometheus-community/kube-prometheus-stack `
-  -n monitoring --create-namespace `
-  -f monitoring/kube-prometheus-values.yaml `
-  -f monitoring/kube-prometheus-correo.yaml `
-  --set grafana.adminPassword=<elige-una-contraseña> `
-  --timeout 10m
-
-# Sin avisos por correo, quita la línea -f monitoring/kube-prometheus-correo.yaml
-
-kubectl create configmap spotter-dashboard -n monitoring --from-file=monitoring/grafana/dashboards/spotter.json
-kubectl label configmap spotter-dashboard -n monitoring grafana_dashboard=1
-
-kubectl apply -f k8s/monitoring/
-```
-
-Acceso (cada comando en su propia terminal):
-
-```powershell
-kubectl port-forward svc/monitoring-grafana 3000:80 -n monitoring                         # http://localhost:3000
-kubectl port-forward svc/monitoring-kube-prometheus-prometheus 9090 -n monitoring          # http://localhost:9090/alerts
-kubectl port-forward svc/monitoring-kube-prometheus-alertmanager 9093 -n monitoring        # http://localhost:9093
-```
-
-### 5. Demo: simular una caída masiva
-
-El simulador de ruido de fondo ya está corriendo en el clúster (`simulador-normal`). Para lanzar la avería:
-
-```powershell
-(Get-Content k8s/demo/averia-job.yaml) -replace 'ACCOUNT_ID', $ACCOUNT | kubectl create -f -
-```
-
-### 6. Destruir todo (importante)
-
-El orden importa: primero se borra lo que Kubernetes ha creado en AWS (el balanceador y el disco de PostgreSQL); si no, quedan recursos huérfanos que siguen cobrando y Terraform no puede borrar la VPC.
-
-```powershell
-helm uninstall monitoring -n monitoring
-kubectl delete namespace spotter monitoring
-# Esperar 2-3 minutos a que AWS elimine el balanceador y el disco
-cd infra                 # terraform destroy debe ejecutarse dentro de infra/, donde está el estado
-terraform destroy
-```
-
-Comprobar que no queda nada cobrando (ambos comandos deben devolver `[]`):
-
-```powershell
-aws ec2 describe-volumes --filters Name=tag-key,Values=kubernetes.io/created-for/pvc/name --query "Volumes[].VolumeId"
-aws elb describe-load-balancers --query "LoadBalancerDescriptions[].LoadBalancerName"
-```
-
-## Costes
-
-Todo el entorno de AWS se crea al empezar a trabajar y se destruye al terminar (`terraform destroy`), así que solo se paga por las horas de uso. Precios on-demand en eu-west-1, en dólares y sin IVA:
-
-| Recurso | Configuración | Coste aproximado por hora |
+| Recurso | Configuración | Coste por hora |
 |---|---|---|
-| Control plane de EKS | 1 clúster con soporte estándar | 0,100 $ |
+| Control plane de EKS | 1 clúster | 0,100 $ |
 | Nodos EC2 | 2 × t3.medium | 0,091 $ |
-| Load Balancer | 1, con sus IPs públicas | ~0,040 $ |
-| IPv4 públicas de los nodos | 2 | 0,010 $ |
-| Discos EBS gp3 | Nodos + PostgreSQL | ~0,005 $ |
-| **Total con el clúster encendido** | | **~0,25 $** |
+| Load Balancer | 1 | ~0,040 $ |
+| IPv4 públicas y discos EBS | — | ~0,015 $ |
+| **Total** | | **~0,25 $** |
 
-Fuera del clúster, el coste es casi nulo: el repositorio de ECR ocupa menos de 1 GB, cada clasificación con Amazon Nova Micro cuesta una fracción de céntimo y GitHub Actions entra en los minutos gratuitos de GitHub.
+ECR, Bedrock (una fracción de céntimo por incidencia), SES y GitHub Actions cuestan céntimos o nada. Para mantener el coste bajo: desarrollo en local, subredes públicas sin NAT Gateway, PostgreSQL en el clúster en vez de RDS y una alerta de AWS Budgets.
 
-**Decisiones para mantener el coste bajo:**
-- Desarrollo y pruebas en local con Docker Compose (gratis). EKS solo para validar el despliegue y grabar la demo, en sesiones de 1-2 horas (unos 0,30-0,50 $ cada una).
-- Subredes públicas sin NAT Gateway, que costaría unos 0,045 $/h más.
-- PostgreSQL dentro del clúster en lugar de RDS o Aurora, que estarían siempre encendidos.
-- Alerta de AWS Budgets para detectar cualquier recurso olvidado.
+---
 
-## Limitaciones y mejoras futuras
+## ⚠️ Límites conocidos
 
-Decisiones tomadas a propósito para un proyecto de demostración, y lo que cambiaría en un entorno real:
+Decisiones tomadas a propósito para una demo, y lo que cambiaría en producción:
 
-- **Sin autenticación:** el panel y la API no piden usuario. En producción irían detrás de un login (por ejemplo, Amazon Cognito) y con HTTPS en el Load Balancer.
-- **Red simplificada:** los nodos están en subredes públicas para no pagar un NAT Gateway. En producción irían en subredes privadas.
-- **PostgreSQL en el clúster, con una sola réplica y sin copias de seguridad.** En producción usaría Amazon RDS con Multi-AZ y backups automáticos.
-- **Estado de Terraform en local.** Con más de una persona, iría en un backend remoto (S3 con bloqueo).
-- **Sin autoescalado:** la API tiene 2 réplicas fijas. Se podría añadir un HorizontalPodAutoscaler según la CPU o las peticiones.
-- **La IA puede equivocarse con la jerga técnica.** Al principio clasificaba "el router tiene la luz LOS en rojo" (sin señal de fibra) como un problema del equipo del cliente, con prioridad baja. Se corrigió añadiendo ese conocimiento del sector al prompt (`app/ia.py`), sin cambiar de modelo. En producción convendría revisar periódicamente una muestra de clasificaciones y seguir afinando el prompt.
-- **Dos visiones de una caída masiva:** `/masivas` y el panel cuentan las incidencias *sin resolver* (al cerrarlas, la alerta desaparece), mientras que Prometheus mide las que *entraron* en los últimos 10 minutos. Además, con varias réplicas, `increase()` de Prometheus subestima un poco el total. La cifra exacta es la de `/masivas`.
-- **El correo de alertas sale desde una dirección de Gmail a través de SES**, así que Gmail puede mandarlo a spam la primera vez. En producción se enviaría desde un dominio propio verificado en SES (con DKIM), y SES saldría del modo sandbox para poder avisar a cualquier dirección.
-- **El despliegue en EKS es manual** (siguiendo esta guía). El siguiente paso sería que GitHub Actions publicara en ECR y desplegara en el clúster tras cada cambio en `main`.
-
+- **Sin autenticación ni HTTPS** en el panel: irían detrás de un login (Amazon Cognito) y con certificado en el Load Balancer.
+- **Subredes públicas** para no pagar un NAT Gateway: en producción, nodos en subredes privadas.
+- **PostgreSQL con una réplica y sin copias:** en producción, RDS Multi-AZ con backups.
+- **Estado de Terraform en local:** con más personas, backend remoto en S3 con bloqueo.
+- **Despliegue en EKS manual y sin autoescalado:** siguientes pasos, despliegue continuo desde GitHub Actions y un HorizontalPodAutoscaler.
+- **Dos formas de contar:** Prometheus mide las incidencias que *entraron* en 10 minutos y `/masivas` las que siguen *sin resolver*. Al resolver la avería, el panel vuelve a verde enseguida y la alerta de Prometheus tarda hasta 10 minutos en resolverse.
+- **Correo desde Gmail a través de SES:** puede llegar a spam. En producción, dominio propio con DKIM y SES fuera del modo sandbox.
