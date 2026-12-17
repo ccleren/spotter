@@ -14,7 +14,7 @@ spec:
       restartPolicy: Never
       containers:
         - name: simulador
-          image: ACCOUNT_ID.dkr.ecr.eu-west-1.amazonaws.com/spotter-simulador:1.0
+          image: ACCOUNT_ID.dkr.ecr.eu-west-1.amazonaws.com/spotter-simulador:2.0
           args: ["averia", "--cp", "28005", "--tipo", "fibra", "--cantidad", "30"]
           env:
             - name: API_URL

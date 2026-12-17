@@ -222,11 +222,11 @@ $ECR = "$ACCOUNT.dkr.ecr.eu-west-1.amazonaws.com"
 
 aws ecr get-login-password --region eu-west-1 | docker login --username AWS --password-stdin $ECR
 
-docker build -t "$ECR/spotter-api:1.0" ./app
-docker push "$ECR/spotter-api:1.0"
+docker build -t "$ECR/spotter-api:2.0" ./app
+docker push "$ECR/spotter-api:2.0"
 
-docker build -t "$ECR/spotter-simulador:1.0" ./simulador
-docker push "$ECR/spotter-simulador:1.0"
+docker build -t "$ECR/spotter-simulador:2.0" ./simulador
+docker push "$ECR/spotter-simulador:2.0"
 ```
 
 ### 3. Aplicación
@@ -332,7 +332,8 @@ Decisiones tomadas a propósito para un proyecto de demostración, y lo que camb
 - **PostgreSQL en el clúster, con una sola réplica y sin copias de seguridad.** En producción usaría Amazon RDS con Multi-AZ y backups automáticos.
 - **Estado de Terraform en local.** Con más de una persona, iría en un backend remoto (S3 con bloqueo).
 - **Sin autoescalado:** la API tiene 2 réplicas fijas. Se podría añadir un HorizontalPodAutoscaler según la CPU o las peticiones.
-- **La IA no conoce toda la jerga técnica:** por ejemplo, confunde la luz LOS en rojo (sin señal de fibra) con un problema del equipo del cliente. Se corrige añadiendo ese conocimiento al prompt.
+- **La IA puede equivocarse con la jerga técnica.** Al principio clasificaba "el router tiene la luz LOS en rojo" (sin señal de fibra) como un problema del equipo del cliente, con prioridad baja. Se corrigió añadiendo ese conocimiento del sector al prompt (`app/ia.py`), sin cambiar de modelo. En producción convendría revisar periódicamente una muestra de clasificaciones y seguir afinando el prompt.
 - **Dos visiones de una caída masiva:** `/masivas` y el panel cuentan las incidencias *sin resolver* (al cerrarlas, la alerta desaparece), mientras que Prometheus mide las que *entraron* en los últimos 10 minutos. Además, con varias réplicas, `increase()` de Prometheus subestima un poco el total. La cifra exacta es la de `/masivas`.
+- **El correo de alertas sale desde una dirección de Gmail a través de SES**, así que Gmail puede mandarlo a spam la primera vez. En producción se enviaría desde un dominio propio verificado en SES (con DKIM), y SES saldría del modo sandbox para poder avisar a cualquier dirección.
 - **El despliegue en EKS es manual** (siguiendo esta guía). El siguiente paso sería que GitHub Actions publicara en ECR y desplegara en el clúster tras cada cambio en `main`.
 

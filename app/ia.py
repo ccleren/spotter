@@ -25,6 +25,10 @@ Clasifica la incidencia del cliente y responde UNICAMENTE con un objeto JSON con
 - "categoria": una de estas opciones: {categorias}
 - "prioridad": "alta" si el cliente se ha quedado sin servicio, "media" si el servicio funciona mal o a ratos, "baja" en cualquier otro caso.
 
+Conocimiento del sector que debes aplicar:
+- La luz LOS en rojo o parpadeando en el router o la ONT significa que no llega senal de fibra desde la red (fibra cortada, averia en la central). Es "sin_servicio" con prioridad "alta", NO un problema del equipo del cliente.
+- Usa "equipo_cliente" solo cuando el servicio llega pero falla el aparato del cliente (decodificador, router o telefono averiado).
+
 Servicio afectado: {tipo}
 Texto del cliente: {descripcion}"""
 

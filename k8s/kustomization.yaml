@@ -15,7 +15,7 @@ resources:
 images:
   - name: spotter-api
     newName: ACCOUNT_ID.dkr.ecr.eu-west-1.amazonaws.com/spotter-api
-    newTag: "1.0"
+    newTag: "2.0"
   - name: spotter-simulador
     newName: ACCOUNT_ID.dkr.ecr.eu-west-1.amazonaws.com/spotter-simulador
-    newTag: "1.0"
+    newTag: "2.0"
