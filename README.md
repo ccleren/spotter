@@ -13,8 +13,7 @@ Detector de **caídas masivas** a partir de las incidencias de clientes de una o
 
 Todo corre en **Amazon EKS**, creado con **Terraform**, con imágenes en **ECR**, monitorización con **Prometheus y Grafana** e integración continua con **GitHub Actions**.
 
-> Proyecto final del Bootcamp Cloud/DevOps. Nace de mi trabajo en soporte: en una avería masiva no llega un aviso único, sino decenas de incidencias sueltas que cada agente diagnostica por separado.
-
+> Proyecto final del Bootcamp Cloud/DevOps. 
 ---
 
 ## 🎬 Demo
